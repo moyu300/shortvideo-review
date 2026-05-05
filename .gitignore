@@ -1,0 +1,40 @@
+# Maven / build output
+/target/
+*.class
+
+# Logs
+*.log
+logs/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# VS Code
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local environment / temp
+.env
+.env.*
+*.tmp
+*.swp
+
+# Spring Boot packaged artifacts
+*.jar
+*.war
+
+# Test / coverage artifacts
+surefire-reports/
+coverage/
+
+# Redis / local data (if any)
+*.rdb
+*.aof
+
