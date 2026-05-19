@@ -1,7 +1,5 @@
 package com.high.common;
 
-import java.io.Serial;
-import java.io.Serializable;
 import java.util.List;
 
 import lombok.AllArgsConstructor;
@@ -11,10 +9,7 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class PageResult<T> implements Serializable {
-
-    @Serial
-    private static final long serialVersionUID = 1L;
+public class PageResult<T> {
 
     private List<T> list;
     private long total;

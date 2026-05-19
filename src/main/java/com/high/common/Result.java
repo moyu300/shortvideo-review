@@ -1,10 +1,6 @@
 package com.high.common;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
-
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
@@ -12,13 +8,7 @@ import java.time.LocalDateTime;
  * @param <T> 数据类型
  */
 @Data
-//在序列化JSON时，自动忽略值为 null 的字段
-@JsonInclude(JsonInclude.Include.NON_NULL)
-public class Result<T> implements Serializable {
-    
-    @Serial
-    private static final long serialVersionUID = 1L;
-    
+public class Result<T> {
     /**
      * 状态码
      */

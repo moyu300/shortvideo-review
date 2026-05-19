@@ -38,3 +38,7 @@ coverage/
 *.rdb
 *.aof
 
+# application specific
+src/main/resources/application-*.properties
+src/main/resources/application-*.yml
+
