@@ -1,11 +1,24 @@
 package com.high.service;
 
 import com.high.entity.User;
+import com.high.repository.TestRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
-public interface TestService {
+@Service
+public class TestService {
 
-    List<User> allUser();
+
+    private final TestRepository testRepository;
+
+    public TestService(TestRepository testRepository) {
+        this.testRepository = testRepository;
+    }
+
+
+    public List<User> allUser() {
+        return testRepository.findAll();
+    }
+
 }

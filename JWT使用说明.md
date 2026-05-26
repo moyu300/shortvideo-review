@@ -77,16 +77,16 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-### 4. 受保护接口示例
+### 4. 测试接口示例
 ```
-GET /protected/userinfo
+GET /test/all
 Authorization: Bearer {accessToken}
 
 响应:
 {
   "code": 200,
-  "message": "获取成功",
-  "data": "用户ID: 1, 用户名: test"
+  "message": "success",
+  "data": [...]
 }
 ```
 

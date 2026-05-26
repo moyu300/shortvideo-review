@@ -28,14 +28,6 @@ public class Knife4jConfig {
     }
 
     @Bean
-    public GroupedOpenApi protectedApi() {
-        return GroupedOpenApi.builder()
-                .group("受保护资源")
-                .pathsToMatch("/protected/**")
-                .build();
-    }
-
-    @Bean
     public GroupedOpenApi allApi() {
         return GroupedOpenApi.builder()
                 .group("全部接口")
