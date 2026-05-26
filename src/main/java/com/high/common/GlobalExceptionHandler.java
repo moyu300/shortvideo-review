@@ -8,11 +8,22 @@ import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public void handleNoResourceFound(NoResourceFoundException ex, HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri.contains("favicon.ico")) {
+            log.debug("favicon.ico not found, ignored");
+        } else {
+            log.warn("Static resource not found: {}", uri);
+        }
+    }
 
     @ExceptionHandler({
             IllegalArgumentException.class,

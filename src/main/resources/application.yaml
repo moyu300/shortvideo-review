@@ -1,9 +1,28 @@
 knife4j:
   enable: true
+  setting:
+    language: zh_cn
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+
+jwt:
+  secret: HighProjectSecretKey2026ForJWTTokenGeneration
+  access-expiration: 3600000
+  refresh-expiration: 604800000
 
 spring:
   application:
     name: High
+
+  mvc:
+    favicon:
+      enabled: false
 
   data:
     redis:

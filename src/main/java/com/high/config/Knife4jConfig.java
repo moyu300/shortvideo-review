@@ -5,20 +5,38 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.info.Contact;
+import io.swagger.v3.oas.models.info.License;
 
 @Configuration
 public class Knife4jConfig {
 
     @Bean
-    public GroupedOpenApi testApi() {
+    public GroupedOpenApi authApi() {
         return GroupedOpenApi.builder()
-                .group("测试接口") // 分组名称
-                .pathsToMatch("/test/**") // 指定该分组包含路径的接口
+                .group("认证管理")
+                .pathsToMatch("/auth/**")
                 .build();
     }
 
     @Bean
-    public GroupedOpenApi AllApi() {
+    public GroupedOpenApi testApi() {
+        return GroupedOpenApi.builder()
+                .group("测试接口")
+                .pathsToMatch("/test/**")
+                .build();
+    }
+
+    @Bean
+    public GroupedOpenApi protectedApi() {
+        return GroupedOpenApi.builder()
+                .group("受保护资源")
+                .pathsToMatch("/protected/**")
+                .build();
+    }
+
+    @Bean
+    public GroupedOpenApi allApi() {
         return GroupedOpenApi.builder()
                 .group("全部接口")
                 .pathsToMatch("/**")
@@ -26,19 +44,17 @@ public class Knife4jConfig {
     }
 
     @Bean
-    public GroupedOpenApi userApi() {
-        return GroupedOpenApi.builder()
-                .group("用户中心接口")
-                .pathsToMatch("/user/**")
-                .build();
-    }
-
-    @Bean
     public OpenAPI customOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
-                .title("我的项目API文档")
-                .description("这是一个使用Knife4j生成的API文档")
-                .version("1.0"));
+                        .title("High项目API文档")
+                        .description("JWT双Token机制演示项目")
+                        .version("1.0")
+                        .contact(new Contact()
+                                .name("开发团队")
+                                .email("dev@example.com"))
+                        .license(new License()
+                                .name("Apache 2.0")
+                                .url("https://www.apache.org/licenses/LICENSE-2.0.html")));
     }
 }
