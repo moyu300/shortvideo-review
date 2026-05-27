@@ -2,7 +2,9 @@ package com.high;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cache.annotation.EnableCaching;
 
+//@EnableCaching // 启用Spring Cache缓存功能
 @SpringBootApplication
 public class HighApplication {
 

@@ -18,7 +18,7 @@ import jakarta.annotation.Resource;
 
 @SpringBootTest(classes = HighApplication.class)
 @ActiveProfiles("mail")
-class HighApplicationTests {
+class HighApplicationTest {
 
     @Resource
     private RestTemplate restTemplate;
