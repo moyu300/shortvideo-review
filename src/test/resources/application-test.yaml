@@ -1,0 +1,40 @@
+# 测试环境配置
+spring:
+  application:
+    name: High-Test
+
+  # Redis配置（使用测试数据库）
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: 123456
+      database: 1  # 使用不同的数据库避免污染开发数据
+
+  # 数据库配置（使用测试数据库）
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/high_test?createDatabaseIfNotExist=true
+    username: root
+    password: root
+
+  # JPA配置
+  jpa:
+    show-sql: true
+    hibernate:
+      ddl-auto: create  # 每次启动时重新创建表
+    properties:
+      hibernate:
+        format_sql: true
+
+# JWT配置（测试环境可以使用更短的过期时间）
+jwt:
+  secret: TestSecretKeyForJUnitTesting2026
+  access-expiration: 60000      # 1分钟
+  refresh-expiration: 300000    # 5分钟
+
+# 日志配置
+logging:
+  level:
+    com.high: DEBUG
+    org.springframework.cache: DEBUG
