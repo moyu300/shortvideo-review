@@ -27,6 +27,22 @@ spring:
       hibernate:
         format_sql: true
 
+  # Kafka 配置（Embedded Kafka 会自动设置 bootstrap-servers，此处补充序列化配置）
+  kafka:
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+
+# 自定义 Kafka 测试属性
+kafka:
+  test:
+    topic: test-topic
+    group: test-group
+
 # JWT配置（测试环境可以使用更短的过期时间）
 jwt:
   secret: TestSecretKeyForJUnitTesting2026
