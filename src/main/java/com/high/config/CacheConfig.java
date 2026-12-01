@@ -2,6 +2,8 @@ package com.high.config;
 
 import com.high.cache.MultiLevelCacheManager;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
@@ -41,13 +43,22 @@ public class CacheConfig {
      */
     @Bean("redisCacheManager")
     public CacheManager redisCacheManager(RedisConnectionFactory connectionFactory) {
+        // 默认的 GenericJackson2JsonRedisSerializer 用的是裸 ObjectMapper，
+        // 没注册 JavaTimeModule，序列化 LocalDateTime 会直接抛异常。
+        // 这里补上，并让时间按 ISO-8601 字符串写，方便在 redis-cli 里直接看。
+        GenericJackson2JsonRedisSerializer valueSerializer = new GenericJackson2JsonRedisSerializer()
+                .configure(mapper -> {
+                    mapper.registerModule(new JavaTimeModule());
+                    mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+                });
+
         RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(Duration.ofMinutes(5))        // 全局 TTL 5分钟
                 .serializeKeysWith(
                         RedisSerializationContext.SerializationPair.fromSerializer(new StringRedisSerializer())
                 )
                 .serializeValuesWith(
-                        RedisSerializationContext.SerializationPair.fromSerializer(new GenericJackson2JsonRedisSerializer())
+                        RedisSerializationContext.SerializationPair.fromSerializer(valueSerializer)
                 )
                 .disableCachingNullValues();            // 不缓存 null 值
 
