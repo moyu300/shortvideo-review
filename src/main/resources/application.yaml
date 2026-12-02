@@ -43,4 +43,26 @@ spring:
       hibernate:
         format_sql: true
 
+  # ----- RabbitMQ -----
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: admin
+    password: admin123
+
+# ----- MinIO -----
+minio:
+  endpoint: http://localhost:9000
+  access-key: minioadmin
+  secret-key: minioadmin
+  bucket: shortvideo
+
+# ----- MyBatis-Plus -----
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
 

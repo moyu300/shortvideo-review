@@ -1,0 +1,111 @@
+-- 短视频审核后台建表脚本
+-- 使用方式：mysql -u root -p high < src/main/resources/db/shortvideo-schema.sql
+
+SET NAMES utf8mb4;
+
+CREATE TABLE IF NOT EXISTS video
+(
+    id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    title        VARCHAR(200) NOT NULL COMMENT '标题',
+    description  VARCHAR(1000)         DEFAULT NULL COMMENT '描述',
+    category_id  BIGINT                DEFAULT NULL COMMENT '分类ID',
+    bucket       VARCHAR(64)  NOT NULL COMMENT 'MinIO bucket',
+    object_key   VARCHAR(500) NOT NULL COMMENT 'MinIO objectKey',
+    file_name    VARCHAR(255) NOT NULL COMMENT '原始文件名',
+    content_type VARCHAR(128)          DEFAULT NULL COMMENT 'MIME 类型',
+    size_bytes   BIGINT       NOT NULL DEFAULT 0 COMMENT '文件大小',
+    duration_sec INT                   DEFAULT NULL COMMENT '时长（秒）',
+    status       VARCHAR(20)  NOT NULL DEFAULT 'UPLOADING'
+        COMMENT 'UPLOADING/UPLOADED/TRANSCODING/REVIEWING/PUBLISHED/REJECTED/FAILED',
+    uploader_id  BIGINT                DEFAULT NULL COMMENT '上传人',
+    create_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_video_status (status),
+    KEY idx_video_category (category_id),
+    KEY idx_video_uploader (uploader_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='视频';
+
+CREATE TABLE IF NOT EXISTS video_upload_session
+(
+    id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    upload_id      VARCHAR(200) NOT NULL COMMENT 'MinIO multipart uploadId',
+    video_id       BIGINT       NOT NULL COMMENT '视频ID',
+    file_name      VARCHAR(255) NOT NULL COMMENT '文件名',
+    size_bytes     BIGINT       NOT NULL DEFAULT 0 COMMENT '文件大小',
+    chunk_size     INT          NOT NULL COMMENT '分片大小（字节）',
+    total_parts    INT          NOT NULL COMMENT '分片总数',
+    uploaded_parts TEXT                  DEFAULT NULL COMMENT '已上传分片及 ETag（JSON）',
+    status         VARCHAR(20)  NOT NULL DEFAULT 'UPLOADING'
+        COMMENT 'UPLOADING/COMPLETED/ABORTED/EXPIRED',
+    expire_time    DATETIME              DEFAULT NULL COMMENT '会话过期时间',
+    create_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_upload_id (upload_id),
+    KEY idx_session_video (video_id),
+    KEY idx_session_status (status)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='视频分片上传会话';
+
+CREATE TABLE IF NOT EXISTS category
+(
+    id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    parent_id   BIGINT       NOT NULL DEFAULT 0 COMMENT '父分类，0 表示根',
+    name        VARCHAR(100) NOT NULL COMMENT '分类名',
+    level       INT          NOT NULL DEFAULT 1 COMMENT '层级',
+    sort        INT          NOT NULL DEFAULT 0 COMMENT '排序',
+    status      TINYINT      NOT NULL DEFAULT 1 COMMENT '1 启用 0 停用',
+    create_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_category_parent (parent_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='视频分类';
+
+CREATE TABLE IF NOT EXISTS review_task
+(
+    id          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    video_id    BIGINT      NOT NULL COMMENT '视频ID',
+    task_type   VARCHAR(20) NOT NULL COMMENT 'TRANSCODE/REVIEW',
+    status      VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        COMMENT 'PENDING/RUNNING/SUCCESS/FAILED',
+    attempts    INT         NOT NULL DEFAULT 0 COMMENT '重试次数',
+    error_msg   VARCHAR(1000)        DEFAULT NULL COMMENT '错误信息',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_task_video (video_id),
+    KEY idx_task_status (status)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='异步审核任务';
+
+CREATE TABLE IF NOT EXISTS review_record
+(
+    id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    video_id    BIGINT       NOT NULL COMMENT '视频ID',
+    review_type VARCHAR(20)  NOT NULL COMMENT 'AUTO/MANUAL',
+    result      VARCHAR(20)  NOT NULL COMMENT 'PASS/REJECT',
+    reason      VARCHAR(1000)         DEFAULT NULL COMMENT '审核意见',
+    reviewer_id BIGINT                DEFAULT NULL COMMENT '人工审核人',
+    create_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_record_video (video_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='审核记录';
+
+CREATE TABLE IF NOT EXISTS stat_daily
+(
+    id           BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    stat_date    DATE     NOT NULL COMMENT '统计日期',
+    category_id  BIGINT   NOT NULL DEFAULT 0 COMMENT '分类，0 表示全部',
+    upload_count INT      NOT NULL DEFAULT 0 COMMENT '上传数',
+    pass_count   INT      NOT NULL DEFAULT 0 COMMENT '通过数',
+    reject_count INT      NOT NULL DEFAULT 0 COMMENT '驳回数',
+    create_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_stat_date_category (stat_date, category_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='按日统计';

@@ -37,6 +37,13 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       auto-offset-reset: earliest
 
+  # 测试环境不自动声明 RabbitMQ 拓扑，避免没有 broker 时阻塞启动
+  rabbitmq:
+    dynamic: false
+    listener:
+      simple:
+        auto-startup: false
+
 # 自定义 Kafka 测试属性
 kafka:
   test:

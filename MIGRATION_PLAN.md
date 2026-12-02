@@ -1,0 +1,217 @@
+# 短视频审核后台迁移方案
+
+## 1. 背景与目标
+
+当前仓库是「JWT + 多级缓存 + Kafka」的中间件实践项目，订单模块只是缓存演示。目标是把主线业务切换为：
+
+> 面向运营人员的短视频内容审核与数据管理后台，包含视频管理、多级分类、内容审核、数据统计，基于对象存储与消息队列支撑海量视频流转。
+
+技术栈对齐为：Spring Boot、MySQL、MyBatis-Plus、Redis、MinIO、RabbitMQ。
+
+迁移策略是**保留骨架、替换主线**，不是给订单模块改名。现有缓存与消息经验会复用到分类树缓存、报表预计算和异步审核链路上。
+
+## 2. 现状与目标差距
+
+| 维度 | 现状 | 目标 |
+| --- | --- | --- |
+| 业务 | 订单缓存演示 | 视频、分类、审核、统计 |
+| 持久层 | JPA / Hibernate | MyBatis-Plus |
+| 消息队列 | Kafka | RabbitMQ |
+| 对象存储 | 无 | MinIO（分片上传、断点续传） |
+| 缓存 | Caffeine + Redis 多级缓存 | Redis 分类树缓存、报表预计算 |
+| 认证 | JWT 双 Token | 保留，作为运营后台登录 |
+| 文档 | Knife4j | 保留 |
+
+## 3. 资产处理
+
+| 内容 | 处理 |
+| --- | --- |
+| Spring Boot 骨架、`Result`、全局异常、Knife4j、JWT | 保留 |
+| Redis 接入、缓存配置、测试分层 | 保留并复用 |
+| 订单模块、多级缓存、缓存三防 | 归档，不再作为主线（当前已在 `master` 留档） |
+| Kafka 与 `cache-invalidate` | 迁移到 RabbitMQ，或在新链路稳定后移除 |
+| JPA / Hibernate | 迁移到 MyBatis-Plus，迁移完成后移除 |
+| `user` / `user_token` | 保留给 JWT，后续可重命名为 `app_user` |
+
+仓库策略：从 `master` 切出 `feature/shortvideo` 分支执行迁移，确认稳定后再合并。
+
+## 4. 目标架构
+
+```
+运营后台 API（Knife4j）
+├── auth          登录 / 刷新 / 登出（JWT）
+├── video         初始化分片上传 / 上传分片 / 续传查询 / 合并 / 中止 / 列表 / 详情
+├── category      分类 CRUD / 树形查询（Redis 缓存）
+├── review        审核提交 / 状态查询 / 审核记录 / 人工复审
+└── stats         概览 / 分类分布 / 按日趋势（Redis 预计算）
+
+基础设施
+├── MySQL         视频、分类、审核任务、审核记录、统计
+├── Redis         分类树、统计计数器、分布式去重
+├── MinIO         视频对象存储，multipart 分片上传
+└── RabbitMQ      转码 / 审核异步任务、重试、死信
+```
+
+## 5. 数据模型
+
+### video
+
+| 字段 | 说明 |
+| --- | --- |
+| id | 主键 |
+| title / description | 标题、描述 |
+| category_id | 分类 |
+| bucket / object_key | MinIO 位置 |
+| file_name / content_type | 原始文件信息 |
+| size_bytes | 文件大小 |
+| duration_sec | 时长（转码后回填） |
+| status | UPLOADING / UPLOADED / TRANSCODING / REVIEWING / PUBLISHED / REJECTED / FAILED |
+| uploader_id | 上传运营账号 |
+| create_time / update_time | 时间 |
+
+### video_upload_session
+
+| 字段 | 说明 |
+| --- | --- |
+| id | 主键 |
+| upload_id | MinIO multipart uploadId |
+| video_id | 关联视频 |
+| file_name / size_bytes | 文件信息 |
+| chunk_size / total_parts | 分片大小、分片数 |
+| uploaded_parts | 已上传分片及 ETag（JSON） |
+| status | UPLOADING / COMPLETED / ABORTED / EXPIRED |
+| expire_time | 会话过期时间 |
+
+### category
+
+`id`、`parent_id`、`name`、`level`、`sort`、`status`、`create_time`、`update_time`。邻接表模型，树形结果缓存到 Redis。
+
+### review_task
+
+`id`、`video_id`、`task_type`（TRANSCODE / REVIEW）、`status`、`attempts`、`error_msg`、`create_time`、`update_time`。用于异步任务状态追踪和重试。
+
+### review_record
+
+`id`、`video_id`、`review_type`（AUTO / MANUAL）、`result`（PASS / REJECT）、`reason`、`reviewer_id`、`create_time`。
+
+### stat_daily
+
+`id`、`stat_date`、`category_id`、`upload_count`、`pass_count`、`reject_count`、`create_time`。Redis 计数器定期落库。
+
+## 6. 核心链路
+
+### 6.1 分片上传与断点续传
+
+接口：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/admin/video/upload/init` | 创建 video 和上传会话，返回 uploadId、分片大小、分片数 |
+| PUT | `/admin/video/upload/{uploadId}/part` | 上传单个分片（partNumber + 文件流），记录 ETag |
+| GET | `/admin/video/upload/{uploadId}` | 查询已上传分片，供续传跳过 |
+| POST | `/admin/video/upload/{uploadId}/complete` | 合并分片，更新状态并投递审核任务 |
+| DELETE | `/admin/video/upload/{uploadId}` | 中止上传，清理 MinIO multipart |
+
+关键点：
+
+- MinIO `createMultipartUpload` / `uploadPart` / `listParts` / `completeMultipartUpload` / `abortMultipartUpload`。
+- objectKey 建议 `videos/{yyyy/MM/dd}/{videoId}/{fileName}`。
+- 分片大小建议 8–16MB；10GB 文件约 640–1280 个分片，低于 MinIO 的 10000 分片上限。
+- 断点续传以数据库/Redis 中的 `uploaded_parts` 为准，必要时用 `listParts` 校准。
+- 分片失败只重试该分片；会话过期由定时任务清理。
+
+### 6.2 审核流水线
+
+```
+上传完成
+  → RabbitMQ: video.transcode
+  → 转码 Worker（demo 可模拟）→ 更新状态 TRANSCODING
+  → RabbitMQ: video.review
+  → 审核 Worker（自动审核 + 人工复审）→ PASS / REJECT
+  → 写 review_record，更新 video 状态
+失败 → 重试队列（TTL）→ 超过次数 → 死信队列
+```
+
+- Exchange：`video.exchange`（topic）；路由键 `video.transcode`、`video.review`。
+- 队列：`video.transcode.queue`、`video.review.queue`，统一绑定死信交换机 `video.dlx`。
+- 消费幂等：以 `review_task` 状态和版本号判断，重复消息直接跳过。
+- 状态追踪：每次状态变化更新 `review_task`，接口可查询任务进度。
+- 审核策略做成可插拔接口（如 `ContentReviewer`），demo 先提供模拟实现，避免外部 AI 依赖。
+
+### 6.3 分类树缓存
+
+- 树形查询：`GET /admin/category/tree`，优先读 Redis `category:tree`。
+- 分类新增/修改/删除后删除缓存，下次查询重建。
+- 多实例场景可用 RabbitMQ fanout 广播失效，复用现有的 L1 一致性思路。
+- 缓存 TTL 建议 30 分钟，避免长期脏数据。
+
+### 6.4 数据统计预计算
+
+- 上传、审核通过、审核驳回时，对 Redis Hash `stat:{yyyyMMdd}:{categoryId}` 执行 `HINCRBY`。
+- 定时任务（如每 5 分钟）把当日计数落库到 `stat_daily`，并生成报表缓存。
+- 查询接口优先读 Redis，未命中再查 `stat_daily` 并回填。
+- 报表接口只查预计算数据，避免实时聚合大表。
+
+## 7. 分阶段计划
+
+| 阶段 | 内容 | 验收标准 |
+| --- | --- | --- |
+| Phase 0 | 提交现有改动、切 `feature/shortvideo` 分支 | 工作区干净，分支就绪 |
+| Phase 1 | 接入 MyBatis-Plus / MinIO / RabbitMQ，docker-compose，建表 | 四个中间件连通，应用可启动，测试通过 |
+| Phase 2 | 分片上传、断点续传、合并、中止、视频列表/详情 | 中断后可续传，10GB 级文件可完成（按实测） |
+| Phase 3 | RabbitMQ 转码/审核流水线、状态追踪、重试、死信 | 任务可追踪，失败可重试并进入死信 |
+| Phase 4 | 分类 CRUD + Redis 树缓存 + 变更失效 | 树查询命中 Redis，变更后立即失效 |
+| Phase 5 | 统计事件 + Redis 预计算 + 报表接口 | 报表查询不扫全表，预计算可落库 |
+| Phase 6 | JMeter/k6 压测，记录指标，更新 README 与简历 | 指标可复现、口径可解释 |
+
+## 8. 验收与指标口径
+
+功能验收：
+
+- 上传：init → 上传部分分片 → 中断 → 续传 → complete，视频状态正确。
+- 审核：complete 后自动进入转码/审核，状态可查；失败可重试并进入死信。
+- 分类：树形结构正确，Redis 命中后数据库无递归查询。
+- 统计：事件发生后 Redis 计数增加，定时任务落库，报表可查。
+
+性能验收建议在同一环境（如 4C8G、单机 Docker）下记录：
+
+- 上传：1GB / 10GB 文件、弱网中断后续传，记录成功率和耗时。
+- 读接口：用 k6/JMeter 压视频列表、详情、统计接口，记录 QPS、P95/P99。
+- 分类菜单：分别压数据库递归查询与 Redis 缓存版本，记录优化前后 P95。
+
+简历措辞建议（有实测再写数字）：
+
+- “基于 MinIO multipart 实现分片上传与断点续传，支持 10GB 级文件，分片失败可重试。”
+- “通过 RabbitMQ 异步解耦转码与审核，任务状态可追踪，接口 P95 实测 XX ms。”
+- “Redis 缓存分类树，菜单接口 P95 实测 < 10ms；报表预计算降低数据库压力。”
+
+未完成压测前，不建议写死 99%+、1000+ QPS、<5s、80% 等数字。
+
+## 9. 风险与对策
+
+| 风险 | 对策 |
+| --- | --- |
+| JPA → MyBatis-Plus 迁移面大 | 先迁移认证/用户，再迁业务；新功能直接用 MyBatis-Plus，全部迁完再移除 JPA |
+| Kafka 与 RabbitMQ 并存 | 新链路只用 RabbitMQ，Phase 3 稳定后移除 Kafka 模块和依赖 |
+| 真实转码依赖 ffmpeg | demo 先模拟转码，简历写“转码任务调度”而非“视频编码实现” |
+| 真实 AI 审核依赖外部服务 | 审核策略接口化，demo 用规则/模拟实现 |
+| 无前端，上传演示不便 | 用 Knife4j / curl / Postman 演示；如需要再加极简页 |
+| 指标不可复现 | 固定压测环境与脚本，记录原始结果 |
+
+## 10. 目录规划
+
+```
+src/main/java/com/high
+├── common        # Result / 异常 / 通用 DTO
+├── config        # MyBatis-Plus、MinIO、RabbitMQ、Redis、Knife4j、Web
+├── auth          # 登录与 JWT
+├── video         # 视频与分片上传
+├── category      # 分类与树缓存
+├── review        # 审核任务与记录
+├── stats         # 统计与预计算
+└── infra         # MinIO / MQ 封装
+```
+
+## 11. 下一步
+
+按 Phase 1 落地：docker-compose、短视频业务建表 SQL、MyBatis-Plus / MinIO / RabbitMQ 依赖与配置。完成后再进入分片上传开发。
