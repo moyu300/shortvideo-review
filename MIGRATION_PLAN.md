@@ -240,4 +240,32 @@ src/main/java/com/high
 
 ## 11. 下一步
 
-按 Phase 1 落地：docker-compose、短视频业务建表 SQL、MyBatis-Plus / MinIO / RabbitMQ 依赖与配置。完成后再进入分片上传开发。
+Phase 1–5 已完成，Phase 6 进行中：正式压测、简历指标校准、JPA 全量迁移和历史模块清理。
+
+## 12. 完成情况
+
+截至 2026-12-02：
+
+| 阶段 | 状态 | 说明 |
+| --- | --- | --- |
+| Phase 0 | 已完成 | 从 `master` 切出 `feature/shortvideo` 分支 |
+| Phase 1 | 已完成 | MyBatis-Plus / MinIO / RabbitMQ 依赖与配置、docker-compose、建表 SQL |
+| Phase 2 | 已完成 | 分片上传、断点续传、合并/中止、视频分页与详情 |
+| Phase 3 | 已完成 | RabbitMQ 转码/审核、状态追踪、Spring Retry 重试、死信、幂等 |
+| Phase 4 | 已完成 | 分类 CRUD、Redis 分类树缓存、变更失效、删除保护 |
+| Phase 5 | 已完成 | Redis 统计计数、概览/分类/趋势、定时与手动落库、DB 回退 |
+| Phase 6 | 进行中 | 已补 `scripts/benchmark.js`、`scripts/upload-smoke.sh` 和 README；正式压测待执行 |
+
+本机单实例单次验证参考值（不是正式压测结论）：
+
+- 分类树首次未命中约 45ms，缓存命中约 8.7ms
+- 统计概览（Redis）约 11ms，分类统计约 7.9ms，DB 回退约 25ms
+- 10MB 文件分两片上传成功，审核流水线约 1–2 秒完成（模拟转码）
+
+剩余工作：
+
+- 用 k6 / JMeter 做正式压测，按实测结果校准简历数字
+- 认证/用户从 JPA 迁移到 MyBatis-Plus，移除 JPA
+- 移除历史订单缓存与 Kafka 模块
+- 可选：真实 ffmpeg 转码、真实 AI 审核服务
+- 清理测试数据
