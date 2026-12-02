@@ -1,9 +1,10 @@
 package com.high.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.high.entity.User;
 import com.high.entity.UserToken;
-import com.high.repository.TestRepository;
-import com.high.repository.UserTokenRepository;
+import com.high.mapper.UserMapper;
+import com.high.mapper.UserTokenMapper;
 import com.high.util.JwtUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -17,22 +18,24 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class AuthService {
 
-    private final TestRepository testRepository;
-    private final UserTokenRepository userTokenRepository;
+    private final UserMapper userMapper;
+    private final UserTokenMapper userTokenMapper;
     private final JwtUtil jwtUtil;
     private final StringRedisTemplate redisTemplate;
 
-    public AuthService(TestRepository testRepository, UserTokenRepository userTokenRepository, 
-                      JwtUtil jwtUtil, StringRedisTemplate redisTemplate) {
-        this.testRepository = testRepository;
-        this.userTokenRepository = userTokenRepository;
+    public AuthService(UserMapper userMapper, UserTokenMapper userTokenMapper,
+                       JwtUtil jwtUtil, StringRedisTemplate redisTemplate) {
+        this.userMapper = userMapper;
+        this.userTokenMapper = userTokenMapper;
         this.jwtUtil = jwtUtil;
         this.redisTemplate = redisTemplate;
     }
 
     @Transactional
     public Map<String, Object> login(String username, String password) {
-        User user = testRepository.findByUsername(username);
+        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, username)
+                .last("LIMIT 1"));
         if (user == null || !password.equals(user.getPassword())) {
             throw new RuntimeException("用户名或密码错误");
         }
@@ -48,22 +51,26 @@ public class AuthService {
         result.put("refreshToken", refreshToken);
         result.put("userId", user.getId());
         result.put("username", user.getUsername());
-        
         return result;
     }
 
     @Transactional
     public Map<String, Object> refreshToken(String refreshToken) {
-        UserToken userToken = userTokenRepository.findByRefreshToken(refreshToken)
-                .orElseThrow(() -> new RuntimeException("无效的刷新令牌"));
+        UserToken userToken = userTokenMapper.selectByRefreshToken(refreshToken);
+        if (userToken == null) {
+            throw new RuntimeException("无效的刷新令牌");
+        }
 
         if (jwtUtil.isTokenExpired(refreshToken)) {
-            userTokenRepository.deleteByUserId(userToken.getUserId());
+            userTokenMapper.deleteByUserId(userToken.getUserId());
+            deleteTokenFromRedis(userToken.getUserId());
             throw new RuntimeException("刷新令牌已过期，请重新登录");
         }
 
-        User user = testRepository.findById(userToken.getUserId())
-                .orElseThrow(() -> new RuntimeException("用户不存在"));
+        User user = userMapper.selectById(userToken.getUserId());
+        if (user == null) {
+            throw new RuntimeException("用户不存在");
+        }
 
         String newAccessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername());
         String newRefreshToken = jwtUtil.generateRefreshToken(user.getId(), user.getUsername());
@@ -74,23 +81,20 @@ public class AuthService {
         Map<String, Object> result = new HashMap<>();
         result.put("accessToken", newAccessToken);
         result.put("refreshToken", newRefreshToken);
-        
         return result;
     }
 
     @Transactional
     public void logout(String accessToken) {
-        UserToken userToken = userTokenRepository.findByAccessToken(accessToken)
-                .orElse(null);
-        
+        UserToken userToken = userTokenMapper.selectByAccessToken(accessToken);
         if (userToken != null) {
-            userTokenRepository.deleteByUserId(userToken.getUserId());
+            userTokenMapper.deleteByUserId(userToken.getUserId());
             deleteTokenFromRedis(userToken.getUserId());
         }
     }
 
     private void saveTokenToDatabase(Long userId, String accessToken, String refreshToken) {
-        userTokenRepository.deleteByUserId(userId);
+        userTokenMapper.deleteByUserId(userId);
 
         UserToken userToken = new UserToken();
         userToken.setUserId(userId);
@@ -100,23 +104,16 @@ public class AuthService {
         userToken.setRefreshTokenExpiry(LocalDateTime.now().plusSeconds(604800));
         userToken.setCreateTime(LocalDateTime.now());
         userToken.setUpdateTime(LocalDateTime.now());
-        
-        userTokenRepository.save(userToken);
+        userTokenMapper.insert(userToken);
     }
 
     private void saveTokenToRedis(Long userId, String accessToken, String refreshToken) {
-        String accessKey = "token:access:" + userId;
-        String refreshKey = "token:refresh:" + userId;
-        
-        redisTemplate.opsForValue().set(accessKey, accessToken, 1, TimeUnit.HOURS);
-        redisTemplate.opsForValue().set(refreshKey, refreshToken, 7, TimeUnit.DAYS);
+        redisTemplate.opsForValue().set("token:access:" + userId, accessToken, 1, TimeUnit.HOURS);
+        redisTemplate.opsForValue().set("token:refresh:" + userId, refreshToken, 7, TimeUnit.DAYS);
     }
 
     private void deleteTokenFromRedis(Long userId) {
-        String accessKey = "token:access:" + userId;
-        String refreshKey = "token:refresh:" + userId;
-        
-        redisTemplate.delete(accessKey);
-        redisTemplate.delete(refreshKey);
+        redisTemplate.delete("token:access:" + userId);
+        redisTemplate.delete("token:refresh:" + userId);
     }
 }

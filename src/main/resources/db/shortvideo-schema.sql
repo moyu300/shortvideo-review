@@ -3,6 +3,31 @@
 
 SET NAMES utf8mb4;
 
+CREATE TABLE IF NOT EXISTS user
+(
+    id       BIGINT       NOT NULL COMMENT '主键',
+    username VARCHAR(255)          DEFAULT NULL COMMENT '用户名',
+    password VARCHAR(255)          DEFAULT NULL COMMENT '密码（演示环境明文）',
+    message  VARCHAR(255)          DEFAULT NULL COMMENT '备注',
+    PRIMARY KEY (id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='运营账号';
+
+CREATE TABLE IF NOT EXISTS user_token
+(
+    id                   BIGINT       NOT NULL COMMENT '主键',
+    user_id              BIGINT       NOT NULL COMMENT '用户ID',
+    access_token         VARCHAR(500) NOT NULL COMMENT '访问令牌',
+    refresh_token        VARCHAR(500) NOT NULL COMMENT '刷新令牌',
+    access_token_expiry  DATETIME     NOT NULL COMMENT '访问令牌过期时间',
+    refresh_token_expiry DATETIME     NOT NULL COMMENT '刷新令牌过期时间',
+    create_time          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_token_user (user_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='登录令牌';
+
 CREATE TABLE IF NOT EXISTS video
 (
     id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',

@@ -3,9 +3,9 @@
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:8080}"
-USERNAME="${USERNAME:-smoke}"
-PASSWORD="${PASSWORD:-123456}"
-CATEGORY_ID="${CATEGORY_ID:-2}"
+APP_USERNAME="${APP_USERNAME:-smoke}"
+APP_PASSWORD="${APP_PASSWORD:-123456}"
+CATEGORY_ID="${CATEGORY_ID:-100}"
 FILE_NAME="${FILE_NAME:-smoke-upload.mp4}"
 TITLE="${TITLE:-smoke-upload}"
 SIZE="${SIZE:-1048576}"
@@ -21,7 +21,7 @@ json_get() {
 
 LOGIN=$(curl -s -X POST "$BASE_URL/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"username\":\"$USERNAME\",\"password\":\"$PASSWORD\"}")
+  -d "{\"username\":\"$APP_USERNAME\",\"password\":\"$APP_PASSWORD\"}")
 echo "login: $LOGIN"
 if ! echo "$LOGIN" | grep -q '"code":200'; then
   echo "登录失败，请确认用户和密码" >&2

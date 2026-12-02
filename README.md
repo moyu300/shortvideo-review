@@ -101,18 +101,16 @@ MinIO 社区版已归档，`docker-compose.yml` 中固定了一个可拉取的�
 ```bash
 # 如果 MySQL 在 Docker 中
 docker exec -i mysql mysql -uroot -proot high < src/main/resources/db/shortvideo-schema.sql
+docker exec -i mysql mysql -uroot -proot high < src/main/resources/db/shortvideo-seed.sql
 
 # 或者本机有 mysql 客户端
 mysql -u root -p high < src/main/resources/db/shortvideo-schema.sql
+mysql -u root -p high < src/main/resources/db/shortvideo-seed.sql
 ```
 
-测试账号（`user` 表没有自增主键，显式指定 id）：
+种子数据包含 `smoke/123456`、`admin/admin123` 账号，以及分类 `100/101/102`。
 
-```sql
-INSERT INTO user (id, username, password, message)
-SELECT 1000, 'smoke', '123456', 'smoke test'
-WHERE NOT EXISTS (SELECT 1 FROM user WHERE username = 'smoke');
-```
+如果是从旧版本升级，旧表清理脚本在 `src/main/resources/db/cleanup-legacy.sql`，确认不再需要旧订单/序列数据后手动执行。
 
 ### 启动
 
@@ -127,7 +125,7 @@ mvn spring-boot:run
 ### 冒烟脚本
 
 ```bash
-BASE_URL=http://localhost:8080 CATEGORY_ID=2 scripts/upload-smoke.sh
+BASE_URL=http://localhost:8080 CATEGORY_ID=100 scripts/upload-smoke.sh
 ```
 
 脚本会登录、初始化分片、上传、合并，并轮询视频最终状态和审核记录。
@@ -180,7 +178,7 @@ BASE_URL=http://localhost:8080 CATEGORY_ID=2 scripts/upload-smoke.sh
 mvn clean test
 ```
 
-当前 **46 个测试全部通过**：
+当前 **21 个测试全部通过**：
 
 | 测试类 | 覆盖内容 |
 | --- | --- |
@@ -188,9 +186,8 @@ mvn clean test
 | `VideoPipelineServiceTest` | 转码/审核状态流转、幂等、重试上限 |
 | `CategoryServiceTest` | 树缓存命中/未命中、变更失效、删除与循环校验 |
 | `StatsServiceTest` | Redis 计数、概览/分类、DB 回退、落库 |
-| `OrderCacheTest` / `MultiLevelCacheTest` / `CacheInvalidationTest` / `KafkaTest` | 历史缓存与 Kafka 模块（迁移完成后移除） |
 
-测试 profile 使用 `high_test` 库、Redis database 1，`ddl-auto: create` 会重建表；Kafka 使用内嵌 broker，RabbitMQ 监听和统计定时任务默认关闭。
+以上都是不依赖外部中间件的单元测试，`mvn clean test` 不需要启动 MySQL/Redis/RabbitMQ/MinIO。
 
 ## 压测
 
@@ -217,24 +214,27 @@ k6 run -e BASE_URL=http://localhost:8080 -e VUS=50 -e DURATION=30s scripts/bench
 src/main/java/com/high
 ├── category      # 分类与 Redis 树缓存
 ├── common        # Result / 异常 / 通用返回
-├── config        # MyBatis-Plus、MinIO、RabbitMQ、Redis、Knife4j、调度
+├── config        # MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
 ├── controller    # 认证接口
-├── cache         # 历史多级缓存实现（迁移完成后移除）
-├── kafka         # 历史 Kafka 模块（迁移完成后移除）
+├── entity        # User / UserToken
+├── interceptor   # JWT 拦截器
+├── mapper        # UserMapper / UserTokenMapper
 ├── review        # 转码/审核流水线
+├── service       # AuthService
 ├── stats         # 统计计数与落库
-├── video         # 视频分片上传
-├── entity/repository/service/util  # 历史认证与订单模块
-└── scripts       # upload-smoke.sh / benchmark.js
+├── util          # JwtUtil
+└── video         # 视频分片上传
+
+scripts/                  # upload-smoke.sh / benchmark.js
+src/main/resources/db/    # schema / seed / cleanup
 ```
 
 ## 已知限制与待办
 
 - 转码为模拟实现，审核为规则实现；可替换为 ffmpeg 和真实审核服务。
-- JPA 与 MyBatis-Plus 目前共存；认证/用户迁移到 MyBatis-Plus 后可移除 JPA。
-- 历史订单缓存与 Kafka 模块仍在仓库中，迁移完成后删除。
 - MinIO 社区版已归档，镜像锁定在归档版本；生产环境需评估替代方案或商业授权。
 - 没有前端，使用 Knife4j / curl / 脚本调试。
+- 旧库可能残留 `t_order`、`user_seq`、`user_token_seq`，确认无用后可执行 `src/main/resources/db/cleanup-legacy.sql`。
 - 测试数据（`smoke` 用户、测试视频、分类、统计）可按需清理。
 
 迁移过程与阶段计划见 [MIGRATION_PLAN.md](MIGRATION_PLAN.md)。

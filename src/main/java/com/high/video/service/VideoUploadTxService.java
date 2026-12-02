@@ -30,7 +30,7 @@ public class VideoUploadTxService {
     private final VideoUploadSessionMapper sessionMapper;
     private final ObjectMapper objectMapper;
 
-    @Transactional(transactionManager = "mybatisTransactionManager")
+    @Transactional
     public void saveSession(VideoUploadSession session) {
         sessionMapper.insert(session);
     }
@@ -38,7 +38,7 @@ public class VideoUploadTxService {
     /**
      * 行锁内合并分片信息，避免并发分片上传丢失更新。
      */
-    @Transactional(transactionManager = "mybatisTransactionManager")
+    @Transactional
     public List<PartInfo> recordPart(String uploadId, PartInfo part) {
         VideoUploadSession session = sessionMapper.selectByUploadIdForUpdate(uploadId);
         if (session == null) {
@@ -53,13 +53,13 @@ public class VideoUploadTxService {
         return parts;
     }
 
-    @Transactional(transactionManager = "mybatisTransactionManager")
+    @Transactional
     public void complete(Video video, VideoUploadSession session) {
         videoMapper.updateById(video);
         sessionMapper.updateById(session);
     }
 
-    @Transactional(transactionManager = "mybatisTransactionManager")
+    @Transactional
     public void abort(Video video, VideoUploadSession session) {
         videoMapper.updateById(video);
         sessionMapper.updateById(session);

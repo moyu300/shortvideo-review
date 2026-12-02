@@ -23,14 +23,6 @@ public class Knife4jConfig {
     }
 
     @Bean
-    public GroupedOpenApi testApi() {
-        return GroupedOpenApi.builder()
-                .group("测试接口")
-                .pathsToMatch("/test/**")
-                .build();
-    }
-
-    @Bean
     public GroupedOpenApi adminApi() {
         return GroupedOpenApi.builder()
                 .group("运营后台")

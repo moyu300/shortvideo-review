@@ -217,8 +217,8 @@ sequenceDiagram
 
 | 风险 | 对策 |
 | --- | --- |
-| JPA → MyBatis-Plus 迁移面大 | 先迁移认证/用户，再迁业务；新功能直接用 MyBatis-Plus，全部迁完再移除 JPA |
-| Kafka 与 RabbitMQ 并存 | 新链路只用 RabbitMQ，Phase 3 稳定后移除 Kafka 模块和依赖 |
+| JPA → MyBatis-Plus 迁移面大 | 已完成：认证/用户迁移到 MyBatis-Plus，JPA 已移除 |
+| Kafka 与 RabbitMQ 并存 | 已完成：Kafka 已移除，只保留 RabbitMQ |
 | 真实转码依赖 ffmpeg | demo 先模拟转码，简历写“转码任务调度”而非“视频编码实现” |
 | 真实 AI 审核依赖外部服务 | 审核策略接口化，demo 用规则/模拟实现 |
 | 无前端，上传演示不便 | 用 Knife4j / curl / Postman 演示；如需要再加极简页 |
@@ -229,18 +229,22 @@ sequenceDiagram
 ```
 src/main/java/com/high
 ├── common        # Result / 异常 / 通用 DTO
-├── config        # MyBatis-Plus、MinIO、RabbitMQ、Redis、Knife4j、Web
-├── auth          # 登录与 JWT
+├── config        # MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
+├── controller    # 认证接口
+├── entity        # User / UserToken
+├── interceptor   # JWT 拦截器
+├── mapper        # UserMapper / UserTokenMapper
+├── service       # AuthService
+├── util          # JwtUtil
 ├── video         # 视频与分片上传
 ├── category      # 分类与树缓存
 ├── review        # 审核任务与记录
-├── stats         # 统计与预计算
-└── infra         # MinIO / MQ 封装
+└── stats         # 统计与预计算
 ```
 
 ## 11. 下一步
 
-Phase 1–5 已完成，Phase 6 进行中：正式压测、简历指标校准、JPA 全量迁移和历史模块清理。
+Phase 1–7 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
 
 ## 12. 完成情况
 
@@ -254,7 +258,8 @@ Phase 1–5 已完成，Phase 6 进行中：正式压测、简历指标校准、
 | Phase 3 | 已完成 | RabbitMQ 转码/审核、状态追踪、Spring Retry 重试、死信、幂等 |
 | Phase 4 | 已完成 | 分类 CRUD、Redis 分类树缓存、变更失效、删除保护 |
 | Phase 5 | 已完成 | Redis 统计计数、概览/分类/趋势、定时与手动落库、DB 回退 |
-| Phase 6 | 进行中 | 已补 `scripts/benchmark.js`、`scripts/upload-smoke.sh` 和 README；正式压测待执行 |
+| Phase 6 | 已完成 | `scripts/benchmark.js`、`scripts/upload-smoke.sh`、README 已补齐；正式压测暂缓 |
+| Phase 7 | 已完成 | 认证迁移到 MyBatis-Plus，移除 JPA / Kafka / 订单缓存历史模块，测试收敛为 21 个单元测试 |
 
 本机单实例单次验证参考值（不是正式压测结论）：
 
@@ -264,8 +269,6 @@ Phase 1–5 已完成，Phase 6 进行中：正式压测、简历指标校准、
 
 剩余工作：
 
-- 用 k6 / JMeter 做正式压测，按实测结果校准简历数字
-- 认证/用户从 JPA 迁移到 MyBatis-Plus，移除 JPA
-- 移除历史订单缓存与 Kafka 模块
+- 用 k6 / JMeter 做正式压测（暂缓），按实测结果校准简历数字
 - 可选：真实 ffmpeg 转码、真实 AI 审核服务
-- 清理测试数据
+- 清理测试数据和旧表（`src/main/resources/db/cleanup-legacy.sql`）

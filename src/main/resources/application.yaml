@@ -1,5 +1,3 @@
-spring.profiles.active: kafka
-
 knife4j:
   enable: true
   setting:
@@ -39,14 +37,6 @@ spring:
     url: jdbc:mysql://localhost:3306/high
     username: root
     password: root
-  # ----- JPA / Hibernate 配置 -----
-  jpa:
-    show-sql: true
-    hibernate:
-      ddl-auto: update
-    properties:
-      hibernate:
-        format_sql: true
 
   # ----- RabbitMQ -----
   rabbitmq:
