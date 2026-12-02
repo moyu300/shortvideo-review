@@ -49,6 +49,11 @@ jwt:
   access-expiration: 60000      # 1分钟
   refresh-expiration: 300000    # 5分钟
 
+# 默认关闭跨实例缓存失效广播，专门的测试再单独开启
+cache:
+  invalidate:
+    enabled: false
+
 # 日志配置
 logging:
   level:

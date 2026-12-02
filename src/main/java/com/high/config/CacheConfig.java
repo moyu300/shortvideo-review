@@ -1,5 +1,7 @@
 package com.high.config;
 
+import com.high.cache.CacheInvalidationPublisher;
+import com.high.cache.JitterExpiry;
 import com.high.cache.MultiLevelCacheManager;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -19,6 +21,7 @@ import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @Configuration
@@ -31,9 +34,10 @@ public class CacheConfig {
     @Bean("caffeineCacheManager")
     public CacheManager caffeineCacheManager() {
         CaffeineCacheManager cacheManager = new CaffeineCacheManager();
+        cacheManager.setAllowNullValues(true);          // 允许缓存空值，防止穿透
         cacheManager.setCaffeine(Caffeine.newBuilder()
                 .maximumSize(10000)                     // 最大缓存条目数
-                .expireAfterWrite(30, TimeUnit.SECONDS) // 写入后30秒过期
+                .expireAfter(new JitterExpiry(30, TimeUnit.SECONDS, 0.2)) // 30s ±20% 抖动
                 .recordStats());                        // 开启命中率统计
         return cacheManager;
     }
@@ -59,11 +63,16 @@ public class CacheConfig {
                 )
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair.fromSerializer(valueSerializer)
-                )
-                .disableCachingNullValues();            // 不缓存 null 值
+                );
 
+        // 不同缓存使用不同 TTL，避免大量 key 同时过期（缓存雪崩）
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(config)
+                .withInitialCacheConfigurations(Map.of(
+                        "order", config.entryTtl(Duration.ofMinutes(5)),
+                        "order:no", config.entryTtl(Duration.ofMinutes(6)),
+                        "order:user", config.entryTtl(Duration.ofMinutes(4))
+                ))
                 .build();
     }
 
@@ -74,7 +83,8 @@ public class CacheConfig {
     @Bean("multiLevelCacheManager")
     public CacheManager multiLevelCacheManager(
             @Qualifier("caffeineCacheManager") CacheManager caffeineCacheManager,
-            @Qualifier("redisCacheManager") CacheManager redisCacheManager) {
-        return new MultiLevelCacheManager(caffeineCacheManager, redisCacheManager);
+            @Qualifier("redisCacheManager") CacheManager redisCacheManager,
+            CacheInvalidationPublisher invalidationPublisher) {
+        return new MultiLevelCacheManager(caffeineCacheManager, redisCacheManager, invalidationPublisher);
     }
 }

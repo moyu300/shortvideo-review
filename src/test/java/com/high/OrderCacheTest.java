@@ -10,17 +10,27 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 
 /**
  * 订单多级缓存测试
@@ -39,7 +49,7 @@ class OrderCacheTest {
     @Autowired
     private OrderService orderService;
 
-    @Autowired
+    @SpyBean
     private OrderRepository orderRepository;
 
     @Autowired
@@ -204,15 +214,68 @@ class OrderCacheTest {
     }
 
     @Test
-    @DisplayName("测试8：查询不存在的订单会穿透到数据库（null 不入缓存）")
+    @DisplayName("测试8：查询不存在的订单会缓存空值，避免缓存穿透")
     void testCachePenetrationOnMissingOrder() {
         Long missingId = 999999L;
+        orderService.resetDbLoadCount();
 
         assertNull(orderService.getById(missingId));
-        assertNull(orderService.getById(missingId));
+        assertEquals(1, orderService.getDbLoadCount(), "首次查询应落库");
 
-        assertFalse(Boolean.TRUE.equals(redisTemplate.hasKey(redisKey(OrderService.CACHE_ORDER, missingId))),
-                "null 值不会被缓存，所以每次都会打到数据库");
+        assertNull(orderService.getById(missingId));
+        assertEquals(1, orderService.getDbLoadCount(), "第二次查询应命中空值缓存");
+
+        assertTrue(Boolean.TRUE.equals(redisTemplate.hasKey(redisKey(OrderService.CACHE_ORDER, missingId))),
+                "空值应写入 Redis 防止穿透");
+
+        // 单独清掉 L1，验证空值能从 L2(Redis) 回读
+        evictL1(OrderService.CACHE_ORDER, missingId);
+        assertNull(orderService.getById(missingId));
+        assertEquals(1, orderService.getDbLoadCount(), "L1 失效后应从 L2 命中空值");
+    }
+
+    @Test
+    @DisplayName("测试9：热点 key 并发回源只查一次数据库（单飞）")
+    void testSingleFlightOnCacheMiss() throws Exception {
+        orderService.clearAllOrdersCache();
+        clearRedisOrderKeys();
+        orderService.resetDbLoadCount();
+
+        Order persisted = orderRepository.findAll().stream()
+                .filter(o -> orderId.equals(o.getId()))
+                .findFirst()
+                .orElseThrow();
+
+        doAnswer(invocation -> {
+            Thread.sleep(200);
+            return Optional.of(persisted);
+        }).when(orderRepository).findById(anyLong());
+
+        int threadCount = 16;
+        ExecutorService pool = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Order>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < threadCount; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return orderService.getById(orderId);
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS), "所有线程应准备好");
+            start.countDown();
+            for (Future<Order> future : futures) {
+                Order order = future.get(10, TimeUnit.SECONDS);
+                assertNotNull(order);
+                assertEquals(orderId, order.getId());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(1, orderService.getDbLoadCount(), "并发未命中时只应回源一次");
     }
 
     private void updateProductNameInDb(String productName) {

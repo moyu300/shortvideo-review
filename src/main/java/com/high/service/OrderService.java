@@ -3,13 +3,13 @@ package com.high.service;
 import com.high.entity.Order;
 import com.high.repository.OrderRepository;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 订单服务（缓存测试用）
@@ -27,16 +27,29 @@ public class OrderService {
     public static final String CACHE_USER_ORDERS = "order:user";
 
     private final OrderRepository orderRepository;
+    private final AtomicLong dbLoadCount = new AtomicLong();
 
     public OrderService(OrderRepository orderRepository) {
         this.orderRepository = orderRepository;
     }
 
+    /** 测试用：统计 getById 实际查询数据库的次数，用于验证单飞回源 */
+    public long getDbLoadCount() {
+        return dbLoadCount.get();
+    }
+
+    public void resetDbLoadCount() {
+        dbLoadCount.set(0);
+    }
+
     /**
      * 按ID查询：第一次走数据库，之后 L1(Caffeine) -> L2(Redis)
+     * sync = true 走 MultiLevelCache#get(key, Callable)，热点 key 并发回源只查一次库。
+     * 查不到时缓存空值，避免同一个不存在的 ID 反复打到数据库。
      */
-    @Cacheable(value = CACHE_ORDER, key = "#id")
+    @Cacheable(value = CACHE_ORDER, key = "#id", sync = true)
     public Order getById(Long id) {
+        dbLoadCount.incrementAndGet();
         System.out.println("[DB查询] t_order where id = " + id);
         return orderRepository.findById(id).orElse(null);
     }
@@ -68,9 +81,12 @@ public class OrderService {
     }
 
     /**
-     * 新增订单：该用户的列表缓存直接失效
+     * 新增订单：失效该用户的列表缓存，以及可能存在的该 ID 负数缓存
      */
-    @CacheEvict(value = CACHE_USER_ORDERS, key = "#result.userId")
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_ORDER, key = "#result.id"),
+            @CacheEvict(value = CACHE_USER_ORDERS, key = "#result.userId")
+    })
     public Order create(Order order) {
         if (order.getOrderNo() == null || order.getOrderNo().isBlank()) {
             order.setOrderNo(generateOrderNo());
@@ -80,17 +96,15 @@ public class OrderService {
     }
 
     /**
-     * 修改订单状态：
-     * order 缓存用 @CachePut 直接覆盖（返回的是最新数据，不需要白跑一次查询）
-     * order:no、order:user 这两个缓存没法局部更新，只能失效
+     * 修改订单状态：三个维度的缓存全部失效。
+     * 统一走 evict 而不是 @CachePut，保证「删除共享 L2」完成后才广播通知其他实例清 L1，
+     * 下一次读取回源拿到最新数据，不会出现跨实例旧值。
      */
-    @Caching(
-            put = @CachePut(value = CACHE_ORDER, key = "#result.id"),
-            evict = {
-                    @CacheEvict(value = CACHE_ORDER_NO, key = "#result.orderNo"),
-                    @CacheEvict(value = CACHE_USER_ORDERS, key = "#result.userId")
-            }
-    )
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_ORDER, key = "#result.id"),
+            @CacheEvict(value = CACHE_ORDER_NO, key = "#result.orderNo"),
+            @CacheEvict(value = CACHE_USER_ORDERS, key = "#result.userId")
+    })
     public Order updateStatus(Long id, Integer status) {
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("订单不存在: " + id));

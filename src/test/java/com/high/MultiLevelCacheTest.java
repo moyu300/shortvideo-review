@@ -238,6 +238,8 @@ class MultiLevelCacheTest {
         // 再次查询，应该从缓存获取null
         User cachedUser = testService.getUserById(nonExistentId);
         assertNull(cachedUser);
+        assertTrue(Boolean.TRUE.equals(redisTemplate.hasKey("users::" + nonExistentId)),
+                "空值应写入 Redis 防止穿透");
         System.out.println("✓ 缓存中获取的也是null");
     }
 }

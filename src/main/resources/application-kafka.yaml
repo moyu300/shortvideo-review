@@ -4,6 +4,8 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        max.block.ms: 1000   # Kafka 不可用时避免缓存失效广播长时间阻塞业务
     consumer:
       group-id: my-group
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -11,3 +13,10 @@ spring:
       properties:
         spring.json.trusted.packages: "*"
       auto-offset-reset: earliest
+
+# 多实例缓存失效广播
+cache:
+  invalidate:
+    enabled: true
+    topic: cache-invalidate
+    group: cache-invalidate-group
