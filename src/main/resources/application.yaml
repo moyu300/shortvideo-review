@@ -22,6 +22,11 @@ spring:
   application:
     name: High
 
+  servlet:
+    multipart:
+      max-file-size: 32MB
+      max-request-size: 40MB
+
   data:
     redis:
       host: localhost
@@ -48,14 +53,28 @@ spring:
     host: localhost
     port: 5672
     username: admin
-    password: admin123
+    password: 123456
+    listener:
+      simple:
+        acknowledge-mode: auto
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 10s
 
-# ----- MinIO -----
+# ----- MinIO（S3 兼容） -----
 minio:
   endpoint: http://localhost:9000
+  region: us-east-1
   access-key: minioadmin
   secret-key: minioadmin
   bucket: shortvideo
+  chunk-size: 8388608
+  max-file-size: 10737418240
+  session-expire-hours: 24
 
 # ----- MyBatis-Plus -----
 mybatis-plus:
@@ -64,5 +83,10 @@ mybatis-plus:
   global-config:
     db-config:
       id-type: auto
+
+# ----- 转码 / 审核流水线 -----
+video:
+  pipeline:
+    max-attempts: 3
 
 

@@ -114,7 +114,8 @@
 
 关键点：
 
-- MinIO `createMultipartUpload` / `uploadPart` / `listParts` / `completeMultipartUpload` / `abortMultipartUpload`。
+- MinIO 兼容 S3 协议。MinIO 官方 Java SDK 没有公开的手动分片 API，因此 Java 端使用 AWS SDK v1 的 S3 客户端调用 `initiateMultipartUpload` / `uploadPart` / `listParts` / `completeMultipartUpload` / `abortMultipartUpload`，存储仍然是本地 MinIO。
+- bucket 由应用首次上传时自动创建，本地不需要额外的初始化容器。
 - objectKey 建议 `videos/{yyyy/MM/dd}/{videoId}/{fileName}`。
 - 分片大小建议 8–16MB；10GB 文件约 640–1280 个分片，低于 MinIO 的 10000 分片上限。
 - 断点续传以数据库/Redis 中的 `uploaded_parts` 为准，必要时用 `listParts` 校准。
@@ -130,6 +131,31 @@
   → 审核 Worker（自动审核 + 人工复审）→ PASS / REJECT
   → 写 review_record，更新 video 状态
 失败 → 重试队列（TTL）→ 超过次数 → 死信队列
+```
+
+```mermaid
+sequenceDiagram
+    participant U as 上传接口
+    participant DB as MySQL
+    participant MQ as RabbitMQ
+    participant T as 转码 Worker
+    participant R as 审核 Worker
+
+    U->>DB: complete：video=UPLOADED, session=COMPLETED
+    U->>DB: 创建 review_task(TRANSCODE)
+    U->>MQ: 发送 video.transcode
+    MQ->>T: 投递
+    T->>DB: task=RUNNING, video=TRANSCODING
+    T->>T: 模拟转码
+    T->>DB: video=REVIEWING, 创建 review_task(REVIEW)
+    T->>MQ: 发送 video.review
+    T->>DB: transcode task=SUCCESS
+    MQ->>R: 投递
+    R->>DB: task=RUNNING, video=REVIEWING
+    R->>R: 自动审核（规则/模拟）
+    R->>DB: 写 review_record, video=PUBLISHED/REJECTED
+    R->>DB: review task=SUCCESS
+    Note over T,R: 任一步失败：Spring Retry 重试 3 次；超过次数进入 video.dlq，任务置 FAILED
 ```
 
 - Exchange：`video.exchange`（topic）；路由键 `video.transcode`、`video.review`。

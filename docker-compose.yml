@@ -1,5 +1,6 @@
 # 如果本机已经运行 MySQL(3306)/Redis(6379)，只启动新增服务即可：
-#   docker compose up -d minio minio-init rabbitmq
+#   docker compose up -d minio rabbitmq
+# bucket 由应用首次上传时自动创建，不需要额外初始化容器。
 services:
   mysql:
     image: mysql:8.0
@@ -23,7 +24,8 @@ services:
       - redis-data:/data
 
   minio:
-    image: minio/minio:latest
+    # MinIO 官方已归档社区版镜像，这里固定为可拉取的镜像源
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/minio/minio:RELEASE.2024-12-18T13-15-44Z
     container_name: high-minio
     ports:
       - "9000:9000"
@@ -35,26 +37,15 @@ services:
     volumes:
       - minio-data:/data
 
-  minio-init:
-    image: minio/mc:latest
-    container_name: high-minio-init
-    depends_on:
-      - minio
-    entrypoint: >
-      /bin/sh -c "
-      until mc alias set local http://minio:9000 minioadmin minioadmin; do sleep 1; done;
-      mc mb -p local/shortvideo || true;
-      "
-
   rabbitmq:
-    image: rabbitmq:3-management
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/rabbitmq:3-management
     container_name: high-rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: admin
-      RABBITMQ_DEFAULT_PASS: admin123
+      RABBITMQ_DEFAULT_PASS: 123456
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
 

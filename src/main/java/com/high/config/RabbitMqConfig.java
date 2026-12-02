@@ -6,12 +6,14 @@ import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.annotation.EnableRabbit;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * 视频转码 / 审核链路的 RabbitMQ 拓扑。
  */
+@EnableRabbit
 @Configuration
 public class RabbitMqConfig {
 
