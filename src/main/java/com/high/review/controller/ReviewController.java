@@ -1,11 +1,9 @@
 package com.high.review.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.high.common.Result;
 import com.high.review.entity.ReviewRecord;
 import com.high.review.entity.ReviewTask;
-import com.high.review.mapper.ReviewRecordMapper;
-import com.high.review.mapper.ReviewTaskMapper;
+import com.high.review.service.ReviewQueryService;
 import com.high.review.service.VideoPipelineService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,26 +22,19 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ReviewController {
 
-    private final ReviewTaskMapper taskMapper;
-    private final ReviewRecordMapper recordMapper;
+    private final ReviewQueryService reviewQueryService;
     private final VideoPipelineService pipelineService;
 
     @Operation(summary = "查询视频的任务列表")
     @GetMapping("/tasks/{videoId}")
     public Result<List<ReviewTask>> tasks(@PathVariable Long videoId) {
-        List<ReviewTask> tasks = taskMapper.selectList(new LambdaQueryWrapper<ReviewTask>()
-                .eq(ReviewTask::getVideoId, videoId)
-                .orderByAsc(ReviewTask::getId));
-        return Result.success("success", tasks);
+        return Result.success("success", reviewQueryService.tasks(videoId));
     }
 
     @Operation(summary = "查询视频的审核记录")
     @GetMapping("/records/{videoId}")
     public Result<List<ReviewRecord>> records(@PathVariable Long videoId) {
-        List<ReviewRecord> records = recordMapper.selectList(new LambdaQueryWrapper<ReviewRecord>()
-                .eq(ReviewRecord::getVideoId, videoId)
-                .orderByAsc(ReviewRecord::getId));
-        return Result.success("success", records);
+        return Result.success("success", reviewQueryService.records(videoId));
     }
 
     @Operation(summary = "重新投递最新的未成功任务")

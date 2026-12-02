@@ -1,4 +1,4 @@
-package com.high.entity;
+package com.high.auth.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;

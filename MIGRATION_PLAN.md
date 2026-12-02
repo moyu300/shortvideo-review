@@ -229,13 +229,8 @@ sequenceDiagram
 ```
 src/main/java/com/high
 ├── common        # Result / 异常 / 通用 DTO
-├── config        # MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
-├── controller    # 认证接口
-├── entity        # User / UserToken
-├── interceptor   # JWT 拦截器
-├── mapper        # UserMapper / UserTokenMapper
-├── service       # AuthService
-├── util          # JwtUtil
+├── config        # 全局配置：MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
+├── auth          # 认证模块：controller/service/entity/mapper/util/interceptor/config
 ├── video         # 视频与分片上传
 ├── category      # 分类与树缓存
 ├── review        # 审核任务与记录
@@ -259,7 +254,7 @@ Phase 1–7 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和
 | Phase 4 | 已完成 | 分类 CRUD、Redis 分类树缓存、变更失效、删除保护 |
 | Phase 5 | 已完成 | Redis 统计计数、概览/分类/趋势、定时与手动落库、DB 回退 |
 | Phase 6 | 已完成 | `scripts/benchmark.js`、`scripts/upload-smoke.sh`、README 已补齐；正式压测暂缓 |
-| Phase 7 | 已完成 | 认证迁移到 MyBatis-Plus，移除 JPA / Kafka / 订单缓存历史模块，测试收敛为 21 个单元测试 |
+| Phase 7 | 已完成 | 认证迁移到 MyBatis-Plus 并收敛到 `com.high.auth`，移除 JPA / Kafka / 订单缓存历史模块，controller 只依赖 service，测试收敛为 21 个单元测试 |
 
 本机单实例单次验证参考值（不是正式压测结论）：
 

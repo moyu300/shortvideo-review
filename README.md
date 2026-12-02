@@ -41,6 +41,20 @@ flowchart LR
     Review --> Redis
 ```
 
+## 分层结构
+
+项目采用“按业务模块分包、模块内分层”的组织方式：
+
+| 层 | 职责 | 示例 |
+| --- | --- | --- |
+| controller | HTTP 入参出参、鉴权与参数校验 | `VideoUploadController` |
+| service | 业务编排、事务、消息投递 | `VideoUploadService`、`VideoPipelineService` |
+| mapper | MyBatis-Plus 数据访问 | `VideoMapper` |
+| entity / dto | 存储模型 / 接口模型 | `Video`、`InitUploadRequest` |
+| config / common | 中间件配置、统一返回与异常 | `RabbitMqConfig`、`Result` |
+
+业务模块：`auth`、`video`、`category`、`review`、`stats`。controller 只依赖 service，service 负责编排和 mapper 访问。
+
 ## 核心设计
 
 ### 分片上传与断点续传
@@ -212,17 +226,12 @@ k6 run -e BASE_URL=http://localhost:8080 -e VUS=50 -e DURATION=30s scripts/bench
 
 ```text
 src/main/java/com/high
+├── auth          # 认证模块：controller/service/entity/mapper/util/interceptor/config
 ├── category      # 分类与 Redis 树缓存
-├── common        # Result / 异常 / 通用返回
-├── config        # MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
-├── controller    # 认证接口
-├── entity        # User / UserToken
-├── interceptor   # JWT 拦截器
-├── mapper        # UserMapper / UserTokenMapper
+├── common        # Result / 异常 / 统一返回
+├── config        # 全局配置：MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
 ├── review        # 转码/审核流水线
-├── service       # AuthService
 ├── stats         # 统计计数与落库
-├── util          # JwtUtil
 └── video         # 视频分片上传
 
 scripts/                  # upload-smoke.sh / benchmark.js

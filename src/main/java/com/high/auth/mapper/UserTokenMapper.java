@@ -1,7 +1,7 @@
-package com.high.mapper;
+package com.high.auth.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.high.entity.UserToken;
+import com.high.auth.entity.UserToken;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

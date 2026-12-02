@@ -1,6 +1,6 @@
-package com.high.util;
+package com.high.auth.util;
 
-import com.high.config.JwtConfig;
+import com.high.auth.config.JwtConfig;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;

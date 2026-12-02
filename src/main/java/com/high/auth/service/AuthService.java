@@ -1,11 +1,11 @@
-package com.high.service;
+package com.high.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.high.entity.User;
-import com.high.entity.UserToken;
-import com.high.mapper.UserMapper;
-import com.high.mapper.UserTokenMapper;
-import com.high.util.JwtUtil;
+import com.high.auth.entity.User;
+import com.high.auth.entity.UserToken;
+import com.high.auth.mapper.UserMapper;
+import com.high.auth.mapper.UserTokenMapper;
+import com.high.auth.util.JwtUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

@@ -1,7 +1,7 @@
-package com.high.controller;
+package com.high.auth.controller;
 
+import com.high.auth.service.AuthService;
 import com.high.common.Result;
-import com.high.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.Getter;

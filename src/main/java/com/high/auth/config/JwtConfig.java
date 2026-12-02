@@ -1,4 +1,4 @@
-package com.high.config;
+package com.high.auth.config;
 
 import lombok.Data;
 import org.springframework.beans.factory.annotation.Value;

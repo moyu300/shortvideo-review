@@ -1,7 +1,7 @@
-package com.high.interceptor;
+package com.high.auth.interceptor;
 
+import com.high.auth.util.JwtUtil;
 import com.high.common.Result;
-import com.high.util.JwtUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
