@@ -12,6 +12,7 @@ import com.high.review.entity.TaskType;
 import com.high.review.mapper.ReviewRecordMapper;
 import com.high.review.mapper.ReviewTaskMapper;
 import com.high.review.service.VideoPipelineService;
+import com.high.stats.service.StatsService;
 import com.high.video.entity.Video;
 import com.high.video.entity.VideoStatus;
 import com.high.video.mapper.VideoMapper;
@@ -41,6 +42,7 @@ class VideoPipelineServiceTest {
     private ReviewRecordMapper recordMapper;
     private VideoMapper videoMapper;
     private RabbitTemplate rabbitTemplate;
+    private StatsService statsService;
     private ObjectMapper objectMapper;
     private VideoPipelineService pipelineService;
 
@@ -50,9 +52,10 @@ class VideoPipelineServiceTest {
         recordMapper = mock(ReviewRecordMapper.class);
         videoMapper = mock(VideoMapper.class);
         rabbitTemplate = mock(RabbitTemplate.class);
+        statsService = mock(StatsService.class);
         objectMapper = new ObjectMapper();
         pipelineService = new VideoPipelineService(taskMapper, recordMapper, videoMapper,
-                rabbitTemplate, objectMapper);
+                rabbitTemplate, objectMapper, statsService);
         ReflectionTestUtils.setField(pipelineService, "maxAttempts", 3);
     }
 
@@ -98,6 +101,7 @@ class VideoPipelineServiceTest {
         ArgumentCaptor<ReviewRecord> captor = ArgumentCaptor.forClass(ReviewRecord.class);
         verify(recordMapper).insert(captor.capture());
         assertEquals(ReviewResult.PASS, captor.getValue().getResult());
+        verify(statsService).incrementPass(null);
     }
 
     @Test
@@ -116,6 +120,7 @@ class VideoPipelineServiceTest {
         ArgumentCaptor<ReviewRecord> captor = ArgumentCaptor.forClass(ReviewRecord.class);
         verify(recordMapper).insert(captor.capture());
         assertEquals(ReviewResult.REJECT, captor.getValue().getResult());
+        verify(statsService).incrementReject(null);
     }
 
     @Test

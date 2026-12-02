@@ -11,6 +11,7 @@ import com.amazonaws.services.s3.model.UploadPartRequest;
 import com.amazonaws.services.s3.model.UploadPartResult;
 import com.high.config.MinioProperties;
 import com.high.review.service.VideoPipelineService;
+import com.high.stats.service.StatsService;
 import com.high.video.dto.InitUploadRequest;
 import com.high.video.dto.InitUploadResponse;
 import com.high.video.dto.PartInfo;
@@ -55,6 +56,7 @@ public class VideoUploadService {
     private final VideoUploadSessionMapper sessionMapper;
     private final VideoUploadTxService txService;
     private final VideoPipelineService pipelineService;
+    private final StatsService statsService;
 
     public InitUploadResponse init(InitUploadRequest request, Long uploaderId) {
         validateInit(request);
@@ -206,6 +208,7 @@ public class VideoUploadService {
 
         // 上传完成后投递转码任务，进入异步审核流水线
         pipelineService.enqueueTranscode(video.getId());
+        statsService.incrementUpload(video.getCategoryId());
         return video;
     }
 

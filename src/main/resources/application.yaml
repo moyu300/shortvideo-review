@@ -88,5 +88,8 @@ mybatis-plus:
 video:
   pipeline:
     max-attempts: 3
+  stats:
+    flush-enabled: true
+    flush-interval-ms: 60000
 
 

@@ -11,6 +11,7 @@ import com.high.review.entity.TaskStatus;
 import com.high.review.entity.TaskType;
 import com.high.review.mapper.ReviewRecordMapper;
 import com.high.review.mapper.ReviewTaskMapper;
+import com.high.stats.service.StatsService;
 import com.high.video.entity.Video;
 import com.high.video.entity.VideoStatus;
 import com.high.video.mapper.VideoMapper;
@@ -38,6 +39,7 @@ public class VideoPipelineService {
     private final VideoMapper videoMapper;
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
+    private final StatsService statsService;
 
     @Value("${video.pipeline.max-attempts:3}")
     private int maxAttempts;
@@ -132,6 +134,7 @@ public class VideoPipelineService {
             String reason = reject ? "命中违规规则" : "自动审核通过";
 
             // 幂等：同一视频已有自动审核记录时不重复写入
+            boolean newRecord = false;
             ReviewRecord existing = recordMapper.selectLatestByVideoIdAndType(video.getId(), ReviewType.AUTO);
             if (existing == null) {
                 ReviewRecord record = new ReviewRecord();
@@ -140,6 +143,7 @@ public class VideoPipelineService {
                 record.setResult(result);
                 record.setReason(reason);
                 recordMapper.insert(record);
+                newRecord = true;
             }
 
             video.setStatus(reject ? VideoStatus.REJECTED : VideoStatus.PUBLISHED);
@@ -147,6 +151,15 @@ public class VideoPipelineService {
 
             task.setStatus(TaskStatus.SUCCESS);
             taskMapper.updateById(task);
+
+            // 只在首次生成审核记录时累加统计，避免重复消息重复计数
+            if (newRecord) {
+                if (reject) {
+                    statsService.incrementReject(video.getCategoryId());
+                } else {
+                    statsService.incrementPass(video.getCategoryId());
+                }
+            }
             log.info("审核完成: videoId={}, result={}, taskId={}", video.getId(), result, task.getId());
         } catch (Exception e) {
             onFailure(task, video, e);

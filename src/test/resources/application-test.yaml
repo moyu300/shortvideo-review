@@ -61,6 +61,11 @@ cache:
   invalidate:
     enabled: false
 
+# 测试环境关闭统计定时落库，避免后台任务干扰
+video:
+  stats:
+    flush-enabled: false
+
 # 日志配置
 logging:
   level:
