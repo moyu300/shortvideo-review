@@ -52,6 +52,16 @@
                 <div class="cell-title">
                   <strong>{{ video.title }}</strong>
                   <span>{{ video.fileName }}</span>
+                  <div v-if="video.tags?.length" class="tag-display tight">
+                    <span
+                      v-for="tag in video.tags"
+                      :key="tag.id"
+                      class="tag-chip static"
+                      :class="tag.type === 'RISK' ? 'tag-chip-risk' : 'tag-chip-content'"
+                    >
+                      {{ tag.name }}
+                    </span>
+                  </div>
                 </div>
               </td>
               <td>{{ categoryName(video.categoryId) }}</td>

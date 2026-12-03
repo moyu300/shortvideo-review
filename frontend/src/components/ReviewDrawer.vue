@@ -33,6 +33,20 @@
                   <strong class="mono">{{ video.durationSec ? `${video.durationSec}s` : '—' }}</strong>
                 </div>
                 <div class="summary-item" style="grid-column: 1 / -1">
+                  <span>标签</span>
+                  <div v-if="videoTags.length" class="tag-display">
+                    <span
+                      v-for="tag in videoTags"
+                      :key="tag.id"
+                      class="tag-chip static"
+                      :class="tag.type === 'RISK' ? 'tag-chip-risk' : 'tag-chip-content'"
+                    >
+                      {{ tag.name }}
+                    </span>
+                  </div>
+                  <strong v-else>—</strong>
+                </div>
+                <div class="summary-item" style="grid-column: 1 / -1">
                   <span>Object Key</span>
                   <strong class="mono" style="font-size: 10px">{{ video.objectKey }}</strong>
                 </div>
@@ -56,7 +70,39 @@
                   <label>审核意见</label>
                   <input v-model="manualReason" placeholder="可选，例如：内容正常 / 命中违规点" />
                 </div>
-                <button class="btn primary" type="button" :disabled="actionLoading" @click="submitManual">
+                <div v-if="manualResult === 'REJECT'" class="field" style="grid-column: 1 / -1">
+                  <label>风险标签 <span class="field-hint">驳回必填</span></label>
+                  <div v-if="riskGroups.length" class="tag-picker">
+                    <div v-for="group in riskGroups" :key="group.code" class="tag-picker-group">
+                      <span class="tag-picker-label">{{ groupLabel('RISK', group.code) }}</span>
+                      <div class="tag-picker-items">
+                        <button
+                          v-for="tag in group.items"
+                          :key="tag.id"
+                          class="tag-pick"
+                          :class="{ active: selectedRiskTagIds.includes(tag.id) }"
+                          type="button"
+                          @click="toggleRiskTag(tag.id)"
+                        >
+                          {{ tag.name }}
+                          <span v-if="tag.severity" class="severity" :class="`severity-${tag.severity.toLowerCase()}`">
+                            {{ SEVERITY_LABELS[tag.severity] }}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="field-hint">还没有风险标签，请先到标签管理创建。</p>
+                  <p v-if="manualResult === 'REJECT' && !selectedRiskTagIds.length" class="field-hint warn">
+                    驳回前请选择至少一个风险标签
+                  </p>
+                </div>
+                <button
+                  class="btn primary"
+                  type="button"
+                  :disabled="actionLoading || (manualResult === 'REJECT' && !selectedRiskTagIds.length)"
+                  @click="submitManual"
+                >
                   <span v-if="actionLoading" class="spinner" />
                   确认复审
                 </button>
@@ -142,6 +188,7 @@
                     <StatusBadge :status="record.result" />
                   </div>
                   <p class="timeline-meta">{{ formatFullTime(record.createTime) }}</p>
+                  <p v-if="record.riskTags" class="timeline-tags">风险标签：{{ record.riskTags }}</p>
                   <p class="timeline-note">{{ record.reason || '—' }}</p>
                 </div>
               </div>
@@ -163,6 +210,8 @@ import Icon from './Icon.vue'
 import StatusBadge from './StatusBadge.vue'
 import { fetchRecords, fetchTasks, manualReview, requeueReview } from '../api/review'
 import { republishVideo, takedownVideo } from '../api/videos'
+import { fetchTags, fetchVideoTags } from '../api/tags'
+import { SEVERITY_LABELS, groupLabel, groupTags } from '../utils/tagGroups'
 import { formatFullTime, formatSize, formatTime } from '../utils/format'
 import { useToast } from '../composables/useToast'
 
@@ -182,6 +231,11 @@ const actionLoading = ref(false)
 const manualResult = ref('PASS')
 const manualReason = ref('')
 const takedownReason = ref('')
+const riskTags = ref([])
+const videoTags = ref([])
+const selectedRiskTagIds = ref([])
+
+const riskGroups = computed(() => groupTags(riskTags.value, 'RISK'))
 
 const canRequeue = computed(() => {
   if (props.video?.status === 'FAILED') return true
@@ -195,6 +249,7 @@ watch(
       manualResult.value = 'PASS'
       manualReason.value = ''
       takedownReason.value = ''
+      selectedRiskTagIds.value = []
       load()
     }
   },
@@ -203,17 +258,28 @@ watch(
 async function load() {
   loading.value = true
   try {
-    const [taskData, recordData] = await Promise.all([
+    const [taskData, recordData, tagData, riskData] = await Promise.all([
       fetchTasks(props.video.id),
       fetchRecords(props.video.id),
+      fetchVideoTags(props.video.id),
+      fetchTags('RISK', 1),
     ])
     tasks.value = taskData || []
     records.value = recordData || []
+    videoTags.value = tagData || []
+    riskTags.value = riskData || []
   } catch (error) {
     toast.error(error.message)
   } finally {
     loading.value = false
   }
+}
+
+function toggleRiskTag(id) {
+  const next = new Set(selectedRiskTagIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedRiskTagIds.value = [...next]
 }
 
 async function requeue() {
@@ -230,11 +296,16 @@ async function requeue() {
 }
 
 async function submitManual() {
+  if (manualResult.value === 'REJECT' && !selectedRiskTagIds.value.length) {
+    toast.error('驳回前请选择至少一个风险标签')
+    return
+  }
   actionLoading.value = true
   try {
     await manualReview(props.video.id, {
       result: manualResult.value,
       reason: manualReason.value,
+      riskTagIds: manualResult.value === 'REJECT' ? selectedRiskTagIds.value : [],
     })
     toast.success(manualResult.value === 'PASS' ? '视频已通过复审' : '视频已驳回')
     emit('updated')

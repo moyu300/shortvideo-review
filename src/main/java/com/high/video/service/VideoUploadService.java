@@ -12,6 +12,7 @@ import com.amazonaws.services.s3.model.UploadPartResult;
 import com.high.config.MinioProperties;
 import com.high.review.service.VideoPipelineService;
 import com.high.stats.service.StatsService;
+import com.high.tag.service.TagService;
 import com.high.video.dto.InitUploadRequest;
 import com.high.video.dto.InitUploadResponse;
 import com.high.video.dto.PartInfo;
@@ -57,9 +58,11 @@ public class VideoUploadService {
     private final VideoUploadTxService txService;
     private final VideoPipelineService pipelineService;
     private final StatsService statsService;
+    private final TagService tagService;
 
     public InitUploadResponse init(InitUploadRequest request, Long uploaderId) {
         validateInit(request);
+        tagService.validateContentTags(request.getTagIds());
         String fileName = sanitizeFileName(request.getFileName());
         String contentType = StringUtils.hasText(request.getContentType())
                 ? request.getContentType() : "application/octet-stream";
@@ -76,6 +79,7 @@ public class VideoUploadService {
         video.setStatus(VideoStatus.UPLOADING);
         video.setUploaderId(uploaderId);
         videoMapper.insert(video);
+        tagService.bindContentTags(video.getId(), request.getTagIds());
 
         String uploadId;
         try {

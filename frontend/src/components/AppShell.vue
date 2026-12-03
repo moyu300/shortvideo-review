@@ -100,6 +100,7 @@ const nav = [
   { path: '/', label: '数据概览', en: 'OVERVIEW', icon: 'dashboard' },
   { path: '/videos', label: '视频管理', en: 'VIDEOS', icon: 'film' },
   { path: '/categories', label: '分类管理', en: 'TAXONOMY', icon: 'layers' },
+  { path: '/tags', label: '标签管理', en: 'TAGS', icon: 'spark' },
 ]
 
 function isActive(item) {

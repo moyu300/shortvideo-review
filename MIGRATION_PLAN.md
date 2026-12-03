@@ -42,11 +42,12 @@
 ├── auth          登录 / 刷新 / 登出（JWT）
 ├── video         初始化分片上传 / 上传分片 / 续传查询 / 合并 / 中止 / 列表 / 详情
 ├── category      分类 CRUD / 树形查询（Redis 缓存）
+├── tag           内容标签 / 风险标签 / 视频打标
 ├── review        审核提交 / 状态查询 / 审核记录 / 人工复审
 └── stats         概览 / 分类分布 / 按日趋势（Redis 预计算）
 
 基础设施
-├── MySQL         视频、分类、审核任务、审核记录、统计
+├── MySQL         视频、分类、标签、审核任务、审核记录、统计
 ├── Redis         分类树、统计计数器、分布式去重
 ├── MinIO         视频对象存储，multipart 分片上传
 └── RabbitMQ      转码 / 审核异步任务、重试、死信
@@ -90,9 +91,17 @@
 
 `id`、`video_id`、`task_type`（TRANSCODE / REVIEW）、`status`、`attempts`、`error_msg`、`create_time`、`update_time`。用于异步任务状态追踪和重试。
 
+### tag
+
+`id`、`type`（CONTENT / RISK）、`group_code`、`name`、`severity`（BLOCK / HIGH / MEDIUM / LOW，仅风险标签）、`status`、`sort`、`create_time`、`update_time`。
+
+### video_tag
+
+`id`、`video_id`、`tag_id`、`create_time`。视频与标签的多对多关联，内容标签在上传时选择，风险标签在驳回时写入。
+
 ### review_record
 
-`id`、`video_id`、`review_type`（AUTO / MANUAL）、`result`（PASS / REJECT）、`reason`、`reviewer_id`、`create_time`。
+`id`、`video_id`、`review_type`（AUTO / MANUAL）、`result`（PASS / REJECT）、`reason`、`risk_tags`（驳回风险标签快照）、`reviewer_id`、`create_time`。
 
 ### stat_daily
 
@@ -130,6 +139,7 @@
   → RabbitMQ: video.review
   → 审核 Worker → PENDING_REVIEW（默认人工复审）
   → 运营通过 / 驳回 → PUBLISHED / REJECTED
+  → 驳回必须选择风险标签，名称快照到 review_record.risk_tags
   → 已发布可下架 → TAKEN_DOWN → 重新上架
 失败 → 重试队列（TTL）→ 超过次数 → 死信队列
 ```
@@ -194,6 +204,7 @@ sequenceDiagram
 | Phase 4 | 分类 CRUD + Redis 树缓存 + 变更失效 | 树查询命中 Redis，变更后立即失效 |
 | Phase 5 | 统计事件 + Redis 预计算 + 报表接口 | 报表查询不扫全表，预计算可落库 |
 | Phase 6 | JMeter/k6 压测，记录指标，更新 README 与简历 | 指标可复现、口径可解释 |
+| Phase 10 | 标签管理：内容/风险标签 CRUD、视频打标、驳回风险标签快照 | 标签可维护，驳回原因可追溯到风险标签 |
 
 ## 8. 验收与指标口径
 
@@ -238,13 +249,14 @@ src/main/java/com/high
 ├── auth          # 认证模块：controller/service/entity/mapper/util/interceptor/config
 ├── video         # 视频与分片上传
 ├── category      # 分类与树缓存
+├── tag           # 内容标签与风险标签
 ├── review        # 审核任务与记录
 └── stats         # 统计与预计算
 ```
 
 ## 11. 下一步
 
-Phase 1–9 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
+Phase 1–10 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
 
 ## 12. 完成情况
 
@@ -262,6 +274,7 @@ Phase 1–9 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和
 | Phase 7 | 已完成 | 认证迁移到 MyBatis-Plus 并收敛到 `com.high.auth`，移除 JPA / Kafka / 订单缓存历史模块，controller 只依赖 service，测试收敛为 21 个单元测试 |
 | Phase 8 | 已完成 | Vue 3 + Vite 控制台：登录、视频分片上传/断点续传、分类树、审核抽屉、统计仪表盘；headless Edge 验证通过 |
 | Phase 9 | 已完成 | 默认转到 PENDING_REVIEW 人工复审；支持通过/驳回、下架/重新上架，人工操作写入 review_record |
+| Phase 10 | 已完成 | 内容/风险标签管理、上传打内容标签、驳回风险标签必填并快照到 review_record |
 
 本机单实例单次验证参考值（不是正式压测结论）：
 

@@ -57,6 +57,28 @@
         </div>
       </div>
 
+      <div v-if="contentTags.length" class="field">
+        <label>内容标签 <span class="field-hint">可选，用于检索与运营</span></label>
+        <div class="tag-picker">
+          <div v-for="group in contentTagGroups" :key="group.code" class="tag-picker-group">
+            <span class="tag-picker-label">{{ groupLabel('CONTENT', group.code) }}</span>
+            <div class="tag-picker-items">
+              <button
+                v-for="tag in group.items"
+                :key="tag.id"
+                class="tag-pick"
+                :class="{ active: selectedTagIds.includes(tag.id) }"
+                type="button"
+                :disabled="busy"
+                @click="toggleTag(tag.id)"
+              >
+                {{ tag.name }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div v-if="phase !== 'idle'" class="section-stack" style="gap: 12px">
         <div class="progress-track">
           <div class="progress-fill" :style="{ width: `${progress}%` }" />
@@ -133,8 +155,10 @@ import {
   initUpload,
   uploadPart,
 } from '../api/videos'
+import { fetchTags, fetchVideoTags } from '../api/tags'
 import { formatSize } from '../utils/format'
 import { buildCategoryIndex } from '../utils/categories'
+import { groupLabel, groupTags } from '../utils/tagGroups'
 import { savePending, clearPending } from '../utils/pendingUpload'
 import { useToast } from '../composables/useToast'
 
@@ -163,6 +187,8 @@ const error = ref('')
 const starting = ref(false)
 const sessionActive = ref(false)
 const finalStatus = ref('')
+const contentTags = ref([])
+const selectedTagIds = ref([])
 
 const busy = computed(() => ['uploading', 'transcoding', 'reviewing'].includes(phase.value))
 const progressLabel = computed(() => {
@@ -183,12 +209,15 @@ const doneHint = computed(() => {
 })
 
 const categoryOptions = computed(() => buildCategoryIndex(props.categories).flatOrdered)
+const contentTagGroups = computed(() => groupTags(contentTags.value, 'CONTENT'))
 
 watch(
   () => props.open,
   (open) => {
     if (!open) return
     file.value = null
+    selectedTagIds.value = []
+    loadTagOptions()
     phase.value = 'idle'
     progress.value = 0
     uploadedParts.value = []
@@ -204,6 +233,28 @@ watch(
     categoryId.value = props.resume?.categoryId ?? ''
   },
 )
+
+async function loadTagOptions() {
+  try {
+    contentTags.value = (await fetchTags('CONTENT', 1)) || []
+    if (props.resume?.videoId) {
+      const videoTags = (await fetchVideoTags(props.resume.videoId)) || []
+      selectedTagIds.value = videoTags
+        .filter((tag) => tag.type === 'CONTENT')
+        .map((tag) => tag.id)
+    }
+  } catch {
+    contentTags.value = []
+  }
+}
+
+function toggleTag(id) {
+  if (busy.value) return
+  const next = new Set(selectedTagIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedTagIds.value = [...next]
+}
 
 function pickFile() {
   if (busy.value) return
@@ -274,6 +325,7 @@ async function start() {
         contentType: selected.type || 'application/octet-stream',
         title: title.value.trim(),
         categoryId: categoryId.value === '' ? null : Number(categoryId.value),
+        tagIds: selectedTagIds.value,
       })
       uploadId.value = init.uploadId
       videoId.value = init.videoId

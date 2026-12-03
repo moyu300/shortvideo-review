@@ -8,6 +8,7 @@
 | --- | --- |
 | 视频管理 | MinIO 分片上传、断点续传、合并/中止、分页与详情 |
 | 分类管理 | 多级分类 CRUD、树形查询、Redis 缓存与变更失效 |
+| 标签管理 | 内容标签与风险标签 CRUD、分组展示、视频打标、驳回风险标签快照 |
 | 内容审核 | RabbitMQ 异步转码，默认进入待复审；人工通过/驳回、下架与重新上架 |
 | 数据统计 | Redis 计数器、概览/分类/趋势查询、定时落库与 DB 回退 |
 | 认证 | JWT 双 Token 登录、刷新、登出 |
@@ -53,13 +54,13 @@ flowchart LR
 | --- | --- |
 | ![视频管理](docs/screenshots/videos.png) | ![分片上传](docs/screenshots/upload.png) |
 
-| 人工复审 | 运营下架/重新上架 |
+| 人工复审（风险标签） | 运营下架/重新上架 |
 | --- | --- |
-| ![人工复审](docs/screenshots/review.png) | ![运营下架](docs/screenshots/review-published.png) |
+| ![人工复审](docs/screenshots/review-tags.png) | ![运营下架](docs/screenshots/review-published.png) |
 
-| 分类管理 |
-| --- |
-| ![分类管理](docs/screenshots/categories.png) |
+| 分类管理 | 标签管理 |
+| --- | --- |
+| ![分类管理](docs/screenshots/categories.png) | ![标签管理](docs/screenshots/tags.png) |
 
 ## 分层结构
 
@@ -73,7 +74,7 @@ flowchart LR
 | entity / dto | 存储模型 / 接口模型 | `Video`、`InitUploadRequest` |
 | config / common | 中间件配置、统一返回与异常 | `RabbitMqConfig`、`Result` |
 
-业务模块：`auth`、`video`、`category`、`review`、`stats`。controller 只依赖 service，service 负责编排和 mapper 访问。
+业务模块：`auth`、`video`、`category`、`tag`、`review`、`stats`。controller 只依赖 service，service 负责编排和 mapper 访问。
 
 ## 核心设计
 
@@ -100,6 +101,13 @@ flowchart LR
 - 设置 `video.review.mode=auto` 时按标题规则自动审核（标题包含 `reject` 或“违规”则驳回）。
 - 已发布视频可以下架为 `TAKEN_DOWN`，也可以重新上架；下架/上架会写入人工操作记录。
 - 当前转码为模拟实现，后续可替换为真实 ffmpeg；审核可替换为真实 AI 服务。
+
+### 标签体系
+
+- `tag` 表用 `type` 区分内容标签（CONTENT）和风险标签（RISK），用 `group_code` 分组，风险标签另有 `BLOCK / HIGH / MEDIUM / LOW` 等级。
+- 上传时可给视频选择内容标签；视频列表与审核抽屉会展示已打标签。
+- 驳回时必须至少选择一个风险标签，标签名会快照到 `review_record.risk_tags` 并自动组成驳回原因，避免标签改名后篡改历史记录。
+- 标签管理页支持按内容/风险两个视图分组维护，标签删除时会同步清理 `video_tag` 关联。
 
 ### 分类树缓存
 
@@ -145,9 +153,16 @@ mysql -u root -p high < src/main/resources/db/shortvideo-schema.sql
 mysql -u root -p high < src/main/resources/db/shortvideo-seed.sql
 ```
 
-种子数据包含 `smoke/123456`、`admin/admin123` 账号，以及分类 `100/101/102`。
+种子数据包含 `smoke/123456`、`admin/admin123` 账号，分类 `100/101/102`，以及 22 个内容标签和 25 个风险标签。
 
-如果是从旧版本升级，旧表清理脚本在 `src/main/resources/db/cleanup-legacy.sql`，确认不再需要旧订单/序列数据后手动执行。
+如果数据库是新增标签功能前创建的，执行一次增量脚本：
+
+```bash
+docker exec -i mysql mysql -uroot -proot high < src/main/resources/db/shortvideo-tag-migration.sql
+docker exec -i mysql mysql -uroot -proot high < src/main/resources/db/shortvideo-seed.sql
+```
+
+如果是从更早版本升级，旧表清理脚本在 `src/main/resources/db/cleanup-legacy.sql`，确认不再需要旧订单/序列数据后手动执行。
 
 ### 启动
 
@@ -157,7 +172,7 @@ mvn spring-boot:run
 
 - Knife4j：<http://localhost:8080/doc.html>
 - 先调用 `/auth/login`（`smoke/123456`）获取 `accessToken`，点击页面上的 Authorize 填写 Bearer Token。
-- 「运营后台」分组包含视频、分类、审核、统计接口。
+- 「运营后台」分组包含视频、分类、标签、审核、统计接口。
 
 ### 启动前端
 
@@ -207,10 +222,16 @@ BASE_URL=http://localhost:8080 CATEGORY_ID=100 scripts/upload-smoke.sh
 | POST | `/admin/category` | 新增分类 |
 | PUT | `/admin/category/{id}` | 修改分类 |
 | DELETE | `/admin/category/{id}` | 删除分类 |
+| GET | `/admin/tag/list` | 标签列表（可按 type/status 过滤） |
+| POST | `/admin/tag` | 新增标签 |
+| PUT | `/admin/tag/{id}` | 修改标签 |
+| DELETE | `/admin/tag/{id}` | 删除标签 |
+| GET | `/admin/tag/video/{videoId}` | 查询视频标签 |
+| PUT | `/admin/tag/video/{videoId}` | 覆盖视频内容标签 |
 | GET | `/admin/review/tasks/{videoId}` | 任务状态 |
 | GET | `/admin/review/records/{videoId}` | 审核记录 |
 | POST | `/admin/review/requeue/{videoId}` | 重投未成功任务 |
-| POST | `/admin/review/{videoId}/manual` | 人工复审（通过/驳回） |
+| POST | `/admin/review/{videoId}/manual` | 人工复审（驳回归属风险标签） |
 | GET | `/admin/stats/overview` | 统计概览 |
 | GET | `/admin/stats/category` | 分类统计 |
 | GET | `/admin/stats/trend` | 按日趋势 |
@@ -237,13 +258,14 @@ BASE_URL=http://localhost:8080 CATEGORY_ID=100 scripts/upload-smoke.sh
 mvn clean test
 ```
 
-当前 **28 个测试全部通过**：
+当前 **37 个测试全部通过**：
 
 | 测试类 | 覆盖内容 |
 | --- | --- |
 | `VideoUploadServiceTest` | 初始化、超限、分片、缺片、合并、中止 |
 | `VideoPipelineServiceTest` | 转码/审核状态流转、人工复审等待、幂等、重试上限 |
-| `VideoLifecycleServiceTest` | 人工通过/驳回、下架、重新上架、状态校验 |
+| `VideoLifecycleServiceTest` | 人工通过/驳回、风险标签必填、下架、重新上架、状态校验 |
+| `TagServiceTest` | 标签创建校验、风险等级、类型校验、删除清理关联 |
 | `CategoryServiceTest` | 树缓存命中/未命中、变更失效、删除与循环校验 |
 | `StatsServiceTest` | Redis 计数、概览/分类、DB 回退、落库 |
 
@@ -278,17 +300,18 @@ src/main/java/com/high
 ├── category      # 分类与 Redis 树缓存
 ├── common        # Result / 异常 / 统一返回
 ├── config        # 全局配置：MyBatis-Plus、MinIO、RabbitMQ、Knife4j、调度
+├── tag           # 内容标签与风险标签
 ├── review        # 转码/审核流水线
 ├── stats         # 统计计数与落库
 └── video         # 视频分片上传
 
 frontend/                 # Vue 3 + Vite 控制台
-├── src/api/              # 认证、视频、分类、审核、统计 API
+├── src/api/              # 认证、视频、分类、标签、审核、统计 API
 ├── src/components/       # AppShell、上传弹窗、审核抽屉、Toast、Icon
-├── src/views/            # 登录、概览、视频、分类
+├── src/views/            # 登录、概览、视频、分类、标签
 ├── src/stores/           # 认证状态
 ├── src/styles/           # 主题与布局
-└── src/utils/            # 格式化、断点上传本地状态
+└── src/utils/            # 格式化、断点上传本地状态、标签分组
 
 scripts/                  # upload-smoke.sh / benchmark.js
 src/main/resources/db/    # schema / seed / cleanup

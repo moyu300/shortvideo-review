@@ -49,7 +49,7 @@ public class ReviewController {
                                 @RequestBody ManualReviewRequest request,
                                 @RequestAttribute(value = "userId", required = false) Long reviewerId) {
         return Result.success("success", lifecycleService.manualReview(
-                videoId, request.getResult(), request.getReason(), reviewerId));
+                videoId, request.getResult(), request.getReason(), reviewerId, request.getRiskTagIds()));
     }
 
     @Operation(summary = "重新投递最新的未成功任务")

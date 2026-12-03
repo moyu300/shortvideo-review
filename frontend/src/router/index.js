@@ -4,6 +4,7 @@ import LoginView from '../views/LoginView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import VideosView from '../views/VideosView.vue'
 import CategoriesView from '../views/CategoriesView.vue'
+import TagsView from '../views/TagsView.vue'
 import { getStoredToken } from '../stores/auth'
 
 const routes = [
@@ -34,6 +35,12 @@ const routes = [
         name: 'categories',
         component: CategoriesView,
         meta: { title: '分类管理', kicker: 'TAXONOMY' },
+      },
+      {
+        path: 'tags',
+        name: 'tags',
+        component: TagsView,
+        meta: { title: '标签管理', kicker: 'TAG LIBRARY' },
       },
     ],
   },

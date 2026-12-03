@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS video
     size_bytes   BIGINT       NOT NULL DEFAULT 0 COMMENT '文件大小',
     duration_sec INT                   DEFAULT NULL COMMENT '时长（秒）',
     status       VARCHAR(20)  NOT NULL DEFAULT 'UPLOADING'
-        COMMENT 'UPLOADING/UPLOADED/TRANSCODING/REVIEWING/PUBLISHED/REJECTED/FAILED',
+        COMMENT 'UPLOADING/UPLOADED/TRANSCODING/REVIEWING/PENDING_REVIEW/PUBLISHED/REJECTED/TAKEN_DOWN/FAILED',
     uploader_id  BIGINT                DEFAULT NULL COMMENT '上传人',
     create_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -113,12 +113,42 @@ CREATE TABLE IF NOT EXISTS review_record
     review_type VARCHAR(20)  NOT NULL COMMENT 'AUTO/MANUAL',
     result      VARCHAR(20)  NOT NULL COMMENT 'PASS/REJECT',
     reason      VARCHAR(1000)         DEFAULT NULL COMMENT '审核意见',
+    risk_tags   VARCHAR(500)          DEFAULT NULL COMMENT '驳回风险标签快照',
     reviewer_id BIGINT                DEFAULT NULL COMMENT '人工审核人',
     create_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_record_video (video_id)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='审核记录';
+
+CREATE TABLE IF NOT EXISTS tag
+(
+    id          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    type        VARCHAR(16) NOT NULL COMMENT 'CONTENT 内容标签 / RISK 风险标签',
+    group_code  VARCHAR(32) NOT NULL COMMENT '分组编码',
+    name        VARCHAR(64) NOT NULL COMMENT '标签名',
+    severity    VARCHAR(16)          DEFAULT NULL COMMENT '风险等级 BLOCK/HIGH/MEDIUM/LOW',
+    status      TINYINT     NOT NULL DEFAULT 1 COMMENT '1 启用 0 停用',
+    sort        INT         NOT NULL DEFAULT 0 COMMENT '排序',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_tag_type_name (type, name),
+    KEY idx_tag_type_group (type, group_code)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='视频标签与风险标签';
+
+CREATE TABLE IF NOT EXISTS video_tag
+(
+    id          BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    video_id    BIGINT   NOT NULL COMMENT '视频ID',
+    tag_id      BIGINT   NOT NULL COMMENT '标签ID',
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_video_tag (video_id, tag_id),
+    KEY idx_video_tag_tag (tag_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='视频标签关联';
 
 CREATE TABLE IF NOT EXISTS stat_daily
 (

@@ -18,6 +18,7 @@ public class ReviewRecord {
     private String reviewType;
     private String result;
     private String reason;
+    private String riskTags;
     private Long reviewerId;
     private LocalDateTime createTime;
 }

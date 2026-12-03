@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.high.config.MinioProperties;
 import com.high.review.service.VideoPipelineService;
 import com.high.stats.service.StatsService;
+import com.high.tag.service.TagService;
 import com.high.video.dto.InitUploadRequest;
 import com.high.video.dto.InitUploadResponse;
 import com.high.video.dto.PartInfo;
@@ -52,6 +53,7 @@ class VideoUploadServiceTest {
     private VideoUploadTxService txService;
     private VideoPipelineService pipelineService;
     private StatsService statsService;
+    private TagService tagService;
     private VideoUploadService uploadService;
 
     @BeforeEach
@@ -62,6 +64,7 @@ class VideoUploadServiceTest {
         txService = spy(new VideoUploadTxService(videoMapper, sessionMapper, new ObjectMapper()));
         pipelineService = mock(VideoPipelineService.class);
         statsService = mock(StatsService.class);
+        tagService = mock(TagService.class);
 
         MinioProperties properties = new MinioProperties();
         properties.setBucket("shortvideo");
@@ -70,7 +73,7 @@ class VideoUploadServiceTest {
         properties.setSessionExpireHours(24);
 
         uploadService = new VideoUploadService(amazonS3, properties, videoMapper, sessionMapper,
-                txService, pipelineService, statsService);
+                txService, pipelineService, statsService, tagService);
     }
 
     @Test
