@@ -65,7 +65,7 @@
 | file_name / content_type | 原始文件信息 |
 | size_bytes | 文件大小 |
 | duration_sec | 时长（转码后回填） |
-| status | UPLOADING / UPLOADED / TRANSCODING / REVIEWING / PUBLISHED / REJECTED / FAILED |
+| status | UPLOADING / UPLOADED / TRANSCODING / REVIEWING / PENDING_REVIEW / PUBLISHED / REJECTED / TAKEN_DOWN / FAILED |
 | uploader_id | 上传运营账号 |
 | create_time / update_time | 时间 |
 
@@ -128,8 +128,9 @@
   → RabbitMQ: video.transcode
   → 转码 Worker（demo 可模拟）→ 更新状态 TRANSCODING
   → RabbitMQ: video.review
-  → 审核 Worker（自动审核 + 人工复审）→ PASS / REJECT
-  → 写 review_record，更新 video 状态
+  → 审核 Worker → PENDING_REVIEW（默认人工复审）
+  → 运营通过 / 驳回 → PUBLISHED / REJECTED
+  → 已发布可下架 → TAKEN_DOWN → 重新上架
 失败 → 重试队列（TTL）→ 超过次数 → 死信队列
 ```
 
@@ -140,6 +141,7 @@ sequenceDiagram
     participant MQ as RabbitMQ
     participant T as 转码 Worker
     participant R as 审核 Worker
+    participant O as 运营
 
     U->>DB: complete：video=UPLOADED, session=COMPLETED
     U->>DB: 创建 review_task(TRANSCODE)
@@ -152,9 +154,11 @@ sequenceDiagram
     T->>DB: transcode task=SUCCESS
     MQ->>R: 投递
     R->>DB: task=RUNNING, video=REVIEWING
-    R->>R: 自动审核（规则/模拟）
-    R->>DB: 写 review_record, video=PUBLISHED/REJECTED
+    R->>DB: 自动审核完成, video=PENDING_REVIEW
     R->>DB: review task=SUCCESS
+    O->>DB: 人工复审 PASS/REJECT
+    O->>DB: 写 review_record, video=PUBLISHED/REJECTED
+    O->>DB: 已发布可下架 -> TAKEN_DOWN -> 重新上架
     Note over T,R: 任一步失败：Spring Retry 重试 3 次；超过次数进入 video.dlq，任务置 FAILED
 ```
 
@@ -162,7 +166,8 @@ sequenceDiagram
 - 队列：`video.transcode.queue`、`video.review.queue`，统一绑定死信交换机 `video.dlx`。
 - 消费幂等：以 `review_task` 状态和版本号判断，重复消息直接跳过。
 - 状态追踪：每次状态变化更新 `review_task`，接口可查询任务进度。
-- 审核策略做成可插拔接口（如 `ContentReviewer`），demo 先提供模拟实现，避免外部 AI 依赖。
+- 默认 `video.review.mode=manual`：自动审核阶段结束后进入 `PENDING_REVIEW`，由运营人工通过/驳回；`auto` 模式按标题规则自动决策。
+- 已发布视频支持下架/重新上架，操作写入人工审核记录；审核策略可插拔，demo 避免外部 AI 依赖。
 
 ### 6.3 分类树缓存
 
@@ -239,7 +244,7 @@ src/main/java/com/high
 
 ## 11. 下一步
 
-Phase 1–8 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
+Phase 1–9 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
 
 ## 12. 完成情况
 
@@ -256,6 +261,7 @@ Phase 1–8 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和
 | Phase 6 | 已完成 | `scripts/benchmark.js`、`scripts/upload-smoke.sh`、README 已补齐；正式压测暂缓 |
 | Phase 7 | 已完成 | 认证迁移到 MyBatis-Plus 并收敛到 `com.high.auth`，移除 JPA / Kafka / 订单缓存历史模块，controller 只依赖 service，测试收敛为 21 个单元测试 |
 | Phase 8 | 已完成 | Vue 3 + Vite 控制台：登录、视频分片上传/断点续传、分类树、审核抽屉、统计仪表盘；headless Edge 验证通过 |
+| Phase 9 | 已完成 | 默认转到 PENDING_REVIEW 人工复审；支持通过/驳回、下架/重新上架，人工操作写入 review_record |
 
 本机单实例单次验证参考值（不是正式压测结论）：
 

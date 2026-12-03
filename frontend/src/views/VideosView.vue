@@ -134,6 +134,7 @@
       :open="reviewOpen"
       :video="reviewVideo"
       @close="reviewOpen = false"
+      @updated="onReviewUpdated"
     />
   </div>
 </template>
@@ -175,8 +176,10 @@ const statusOptions = [
   { value: 'UPLOADED', label: '待转码' },
   { value: 'TRANSCODING', label: '转码中' },
   { value: 'REVIEWING', label: '审核中' },
+  { value: 'PENDING_REVIEW', label: '待复审' },
   { value: 'PUBLISHED', label: '已发布' },
   { value: 'REJECTED', label: '已驳回' },
+  { value: 'TAKEN_DOWN', label: '已下架' },
   { value: 'FAILED', label: '失败' },
 ]
 
@@ -266,6 +269,12 @@ async function discardPending() {
 function openReview(video) {
   reviewVideo.value = video
   reviewOpen.value = true
+}
+
+function onReviewUpdated() {
+  reviewOpen.value = false
+  reviewVideo.value = null
+  load()
 }
 
 async function copyKey(video) {

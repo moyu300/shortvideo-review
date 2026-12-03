@@ -44,6 +44,9 @@ public class VideoPipelineService {
     @Value("${video.pipeline.max-attempts:3}")
     private int maxAttempts;
 
+    @Value("${video.review.mode:manual}")
+    private String reviewMode;
+
     /**
      * 上传完成后调用：创建转码任务并投递消息。
      */
@@ -128,6 +131,15 @@ public class VideoPipelineService {
             }
             video.setStatus(VideoStatus.REVIEWING);
             videoMapper.updateById(video);
+
+            if (!"auto".equalsIgnoreCase(reviewMode)) {
+                video.setStatus(VideoStatus.PENDING_REVIEW);
+                videoMapper.updateById(video);
+                task.setStatus(TaskStatus.SUCCESS);
+                taskMapper.updateById(task);
+                log.info("自动审核完成，等待人工复审: videoId={}, taskId={}", video.getId(), task.getId());
+                return;
+            }
 
             boolean reject = shouldReject(video);
             String result = reject ? ReviewResult.REJECT : ReviewResult.PASS;

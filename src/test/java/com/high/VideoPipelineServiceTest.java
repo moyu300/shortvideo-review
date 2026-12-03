@@ -57,6 +57,7 @@ class VideoPipelineServiceTest {
         pipelineService = new VideoPipelineService(taskMapper, recordMapper, videoMapper,
                 rabbitTemplate, objectMapper, statsService);
         ReflectionTestUtils.setField(pipelineService, "maxAttempts", 3);
+        ReflectionTestUtils.setField(pipelineService, "reviewMode", "auto");
     }
 
     @Test
@@ -102,6 +103,23 @@ class VideoPipelineServiceTest {
         verify(recordMapper).insert(captor.capture());
         assertEquals(ReviewResult.PASS, captor.getValue().getResult());
         verify(statsService).incrementPass(null);
+    }
+
+    @Test
+    @DisplayName("人工复审模式：转码后进入待复审，不自动发布")
+    void manualModeWaitsForReview() {
+        ReflectionTestUtils.setField(pipelineService, "reviewMode", "manual");
+        ReviewTask task = task(22L, 5L, TaskType.REVIEW, TaskStatus.PENDING, 0);
+        Video video = video(5L, "ok video", VideoStatus.REVIEWING);
+        when(taskMapper.selectById(22L)).thenReturn(task);
+        when(videoMapper.selectById(5L)).thenReturn(video);
+
+        pipelineService.onReview(message(22L, 5L, TaskType.REVIEW));
+
+        assertEquals(VideoStatus.PENDING_REVIEW, video.getStatus());
+        assertEquals(TaskStatus.SUCCESS, task.getStatus());
+        verifyNoInteractions(recordMapper);
+        verifyNoInteractions(statsService);
     }
 
     @Test

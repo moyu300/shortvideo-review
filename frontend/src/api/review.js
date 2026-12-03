@@ -11,3 +11,7 @@ export function fetchRecords(videoId) {
 export function requeueReview(videoId) {
   return client.post(`/admin/review/requeue/${videoId}`)
 }
+
+export function manualReview(videoId, payload) {
+  return client.post(`/admin/review/${videoId}/manual`, payload)
+}

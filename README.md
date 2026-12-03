@@ -8,7 +8,7 @@
 | --- | --- |
 | 视频管理 | MinIO 分片上传、断点续传、合并/中止、分页与详情 |
 | 分类管理 | 多级分类 CRUD、树形查询、Redis 缓存与变更失效 |
-| 内容审核 | RabbitMQ 异步转码/审核、任务状态追踪、重试与死信、幂等 |
+| 内容审核 | RabbitMQ 异步转码，默认进入待复审；人工通过/驳回、下架与重新上架 |
 | 数据统计 | Redis 计数器、概览/分类/趋势查询、定时落库与 DB 回退 |
 | 认证 | JWT 双 Token 登录、刷新、登出 |
 | 运营控制台 | Vue 3 登录、视频上传、分类树、审核抽屉、统计仪表盘 |
@@ -53,9 +53,13 @@ flowchart LR
 | --- | --- |
 | ![视频管理](docs/screenshots/videos.png) | ![分片上传](docs/screenshots/upload.png) |
 
-| 审核状态 | 分类管理 |
+| 人工复审 | 运营下架/重新上架 |
 | --- | --- |
-| ![审核状态](docs/screenshots/review.png) | ![分类管理](docs/screenshots/categories.png) |
+| ![人工复审](docs/screenshots/review.png) | ![运营下架](docs/screenshots/review-published.png) |
+
+| 分类管理 |
+| --- |
+| ![分类管理](docs/screenshots/categories.png) |
 
 ## 分层结构
 
@@ -84,16 +88,18 @@ flowchart LR
 ### 异步审核流水线
 
 ```text
-上传完成 → review_task(TRANSCODE) → video.transcode
-        → 转码 Worker：TRANSCODING → REVIEWING
-        → video.review
-        → 审核 Worker：写 review_record，PUBLISHED / REJECTED
+上传完成 → TRANSCODE → REVIEWING
+        → PENDING_REVIEW（默认人工复审）
+        → 运营通过 / 驳回 → PUBLISHED / REJECTED
+        → 已发布可下架 → TAKEN_DOWN → 重新上架
 ```
 
 - 任务状态记录在 `review_task`，包含类型、状态、重试次数和错误信息。
 - Spring Retry 重试 3 次，耗尽后消息进入 `video.dlq`，任务标记 `FAILED`。
-- 已完成/失败任务跳过重复消息；审核记录不重复写入，保证幂等。
-- 当前转码为模拟实现，审核为规则实现（标题包含 `reject` 或“违规”则驳回），后续可替换为真实 ffmpeg / AI 审核。
+- 默认 `video.review.mode=manual`：转码完成后进入待复审，由运营在控制台或接口人工通过/驳回，并写入 `review_record`。
+- 设置 `video.review.mode=auto` 时按标题规则自动审核（标题包含 `reject` 或“违规”则驳回）。
+- 已发布视频可以下架为 `TAKEN_DOWN`，也可以重新上架；下架/上架会写入人工操作记录。
+- 当前转码为模拟实现，后续可替换为真实 ffmpeg；审核可替换为真实 AI 服务。
 
 ### 分类树缓存
 
@@ -194,6 +200,8 @@ BASE_URL=http://localhost:8080 CATEGORY_ID=100 scripts/upload-smoke.sh
 | DELETE | `/admin/video/upload/{uploadId}` | 中止上传 |
 | GET | `/admin/video/page` | 视频分页 |
 | GET | `/admin/video/{id}` | 视频详情 |
+| POST | `/admin/video/{id}/takedown` | 下架视频 |
+| POST | `/admin/video/{id}/republish` | 重新上架 |
 | GET | `/admin/category/tree` | 分类树（Redis） |
 | GET | `/admin/category/list` | 平铺分类 |
 | POST | `/admin/category` | 新增分类 |
@@ -202,6 +210,7 @@ BASE_URL=http://localhost:8080 CATEGORY_ID=100 scripts/upload-smoke.sh
 | GET | `/admin/review/tasks/{videoId}` | 任务状态 |
 | GET | `/admin/review/records/{videoId}` | 审核记录 |
 | POST | `/admin/review/requeue/{videoId}` | 重投未成功任务 |
+| POST | `/admin/review/{videoId}/manual` | 人工复审（通过/驳回） |
 | GET | `/admin/stats/overview` | 统计概览 |
 | GET | `/admin/stats/category` | 分类统计 |
 | GET | `/admin/stats/trend` | 按日趋势 |
@@ -228,12 +237,13 @@ BASE_URL=http://localhost:8080 CATEGORY_ID=100 scripts/upload-smoke.sh
 mvn clean test
 ```
 
-当前 **21 个测试全部通过**：
+当前 **28 个测试全部通过**：
 
 | 测试类 | 覆盖内容 |
 | --- | --- |
 | `VideoUploadServiceTest` | 初始化、超限、分片、缺片、合并、中止 |
-| `VideoPipelineServiceTest` | 转码/审核状态流转、幂等、重试上限 |
+| `VideoPipelineServiceTest` | 转码/审核状态流转、人工复审等待、幂等、重试上限 |
+| `VideoLifecycleServiceTest` | 人工通过/驳回、下架、重新上架、状态校验 |
 | `CategoryServiceTest` | 树缓存命中/未命中、变更失效、删除与循环校验 |
 | `StatsServiceTest` | Redis 计数、概览/分类、DB 回退、落库 |
 
@@ -287,7 +297,7 @@ docs/screenshots/         # README 界面预览
 
 ## 已知限制与待办
 
-- 转码为模拟实现，审核为规则实现；可替换为 ffmpeg 和真实审核服务。
+- 转码为模拟实现；审核默认人工复审，`video.review.mode=auto` 时为标题规则审核。可替换为真实 ffmpeg / AI 服务。
 - MinIO 社区版已归档，镜像锁定在归档版本；生产环境需评估替代方案或商业授权。
 - 前端为演示级控制台，未做细粒度权限、国际化；生产建议用 Nginx 托管 `frontend/dist`。
 - 旧库可能残留 `t_order`、`user_seq`、`user_token_seq`，确认无用后可执行 `src/main/resources/db/cleanup-legacy.sql`。

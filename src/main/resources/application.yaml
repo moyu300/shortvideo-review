@@ -78,6 +78,9 @@ mybatis-plus:
 video:
   pipeline:
     max-attempts: 3
+  review:
+    # manual：转码后进入待复审，由运营通过/驳回；auto：按标题规则自动审核
+    mode: manual
   stats:
     flush-enabled: true
     flush-interval-ms: 60000

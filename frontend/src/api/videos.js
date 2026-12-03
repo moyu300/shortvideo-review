@@ -32,3 +32,11 @@ export function completeUpload(uploadId) {
 export function abortUpload(uploadId) {
   return client.delete(`/admin/video/upload/${encodeURIComponent(uploadId)}`)
 }
+
+export function takedownVideo(id, reason) {
+  return client.post(`/admin/video/${id}/takedown`, { reason })
+}
+
+export function republishVideo(id) {
+  return client.post(`/admin/video/${id}/republish`)
+}

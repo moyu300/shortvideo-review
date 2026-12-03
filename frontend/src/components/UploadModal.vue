@@ -92,7 +92,7 @@
 
       <p v-if="error" class="form-error">{{ error }}</p>
       <div v-if="phase === 'done'" class="form-hint">
-        <Icon name="check" :size="14" /> 视频已入库并完成审核，可以关闭窗口。
+        <Icon name="check" :size="14" /> {{ doneHint }}
       </div>
       <div v-if="phase === 'error'" class="upload-note">
         <Icon name="alert" :size="14" />
@@ -162,6 +162,7 @@ const chunkSize = ref(0)
 const error = ref('')
 const starting = ref(false)
 const sessionActive = ref(false)
+const finalStatus = ref('')
 
 const busy = computed(() => ['uploading', 'transcoding', 'reviewing'].includes(phase.value))
 const progressLabel = computed(() => {
@@ -172,6 +173,13 @@ const progressLabel = computed(() => {
   if (phase.value === 'reviewing') return '转码完成，审核中'
   if (phase.value === 'done') return '处理完成'
   return ''
+})
+
+const doneHint = computed(() => {
+  if (finalStatus.value === 'PENDING_REVIEW') return '视频已入库，等待人工复审。'
+  if (finalStatus.value === 'PROCESSING') return '视频已入库，审核仍在进行，可在视频列表查看状态。'
+  if (finalStatus.value === 'REJECTED') return '视频已入库，审核结果为驳回。'
+  return '视频已入库并完成审核，可以关闭窗口。'
 })
 
 const categoryOptions = computed(() => buildCategoryIndex(props.categories).flatOrdered)
@@ -186,6 +194,7 @@ watch(
     uploadedParts.value = []
     error.value = ''
     starting.value = false
+    finalStatus.value = ''
     sessionActive.value = !!props.resume
     uploadId.value = props.resume?.uploadId || ''
     videoId.value = props.resume?.videoId || null
@@ -309,8 +318,15 @@ async function start() {
 
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const video = await getVideo(videoId.value)
-      if (['PUBLISHED', 'REJECTED', 'FAILED'].includes(video.status)) {
+      if (['PENDING_REVIEW', 'PUBLISHED', 'REJECTED', 'FAILED'].includes(video.status)) {
         clearPending()
+        finalStatus.value = video.status
+        if (video.status === 'PENDING_REVIEW') {
+          phase.value = 'done'
+          emit('uploaded', video)
+          toast.info('上传完成，等待人工复审')
+          return
+        }
         phase.value = video.status === 'FAILED' ? 'error' : 'done'
         if (video.status === 'FAILED') {
           error.value = '审核流水线失败，可在视频列表重新入队'
@@ -330,6 +346,7 @@ async function start() {
     }
 
     clearPending()
+    finalStatus.value = 'PROCESSING'
     phase.value = 'done'
     emit('uploaded', { id: videoId.value })
     toast.info('上传完成，审核仍在进行，可在视频列表查看状态')

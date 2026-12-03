@@ -39,6 +39,59 @@
               </div>
             </div>
 
+            <div v-if="video?.status === 'PENDING_REVIEW'" class="drawer-section">
+              <div class="drawer-section-title">
+                <h3>人工复审</h3>
+                <span class="kicker">MANUAL REVIEW</span>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>审核结论</label>
+                  <select v-model="manualResult">
+                    <option value="PASS">通过并发布</option>
+                    <option value="REJECT">驳回</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>审核意见</label>
+                  <input v-model="manualReason" placeholder="可选，例如：内容正常 / 命中违规点" />
+                </div>
+                <button class="btn primary" type="button" :disabled="actionLoading" @click="submitManual">
+                  <span v-if="actionLoading" class="spinner" />
+                  确认复审
+                </button>
+              </div>
+            </div>
+
+            <div v-if="video && ['PUBLISHED', 'TAKEN_DOWN'].includes(video.status)" class="drawer-section">
+              <div class="drawer-section-title">
+                <h3>运营操作</h3>
+                <span class="kicker">LIFECYCLE</span>
+              </div>
+              <template v-if="video.status === 'PUBLISHED'">
+                <div class="field">
+                  <label>下架原因</label>
+                  <input v-model="takedownReason" placeholder="可选，例如：版权问题" />
+                </div>
+                <button
+                  class="btn danger"
+                  type="button"
+                  style="margin-top: 12px"
+                  :disabled="actionLoading"
+                  @click="takedown"
+                >
+                  <span v-if="actionLoading" class="spinner" />
+                  下架视频
+                </button>
+              </template>
+              <template v-else>
+                <button class="btn primary" type="button" :disabled="actionLoading" @click="republish">
+                  <span v-if="actionLoading" class="spinner" />
+                  重新上架
+                </button>
+              </template>
+            </div>
+
             <div class="drawer-section">
               <div class="drawer-section-title">
                 <h3>任务流水</h3>
@@ -108,7 +161,8 @@
 import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import StatusBadge from './StatusBadge.vue'
-import { fetchRecords, fetchTasks, requeueReview } from '../api/review'
+import { fetchRecords, fetchTasks, manualReview, requeueReview } from '../api/review'
+import { republishVideo, takedownVideo } from '../api/videos'
 import { formatFullTime, formatSize, formatTime } from '../utils/format'
 import { useToast } from '../composables/useToast'
 
@@ -117,13 +171,17 @@ const props = defineProps({
   video: { type: Object, default: null },
 })
 
-defineEmits(['close'])
+const emit = defineEmits(['close', 'updated'])
 
 const toast = useToast()
 const tasks = ref([])
 const records = ref([])
 const loading = ref(false)
 const requeueing = ref(false)
+const actionLoading = ref(false)
+const manualResult = ref('PASS')
+const manualReason = ref('')
+const takedownReason = ref('')
 
 const canRequeue = computed(() => {
   if (props.video?.status === 'FAILED') return true
@@ -133,7 +191,12 @@ const canRequeue = computed(() => {
 watch(
   () => [props.open, props.video?.id],
   ([open]) => {
-    if (open && props.video?.id) load()
+    if (open && props.video?.id) {
+      manualResult.value = 'PASS'
+      manualReason.value = ''
+      takedownReason.value = ''
+      load()
+    }
   },
 )
 
@@ -163,6 +226,48 @@ async function requeue() {
     toast.error(error.message)
   } finally {
     requeueing.value = false
+  }
+}
+
+async function submitManual() {
+  actionLoading.value = true
+  try {
+    await manualReview(props.video.id, {
+      result: manualResult.value,
+      reason: manualReason.value,
+    })
+    toast.success(manualResult.value === 'PASS' ? '视频已通过复审' : '视频已驳回')
+    emit('updated')
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+async function takedown() {
+  actionLoading.value = true
+  try {
+    await takedownVideo(props.video.id, takedownReason.value)
+    toast.success('视频已下架')
+    emit('updated')
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+async function republish() {
+  actionLoading.value = true
+  try {
+    await republishVideo(props.video.id)
+    toast.success('视频已重新上架')
+    emit('updated')
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    actionLoading.value = false
   }
 }
 
