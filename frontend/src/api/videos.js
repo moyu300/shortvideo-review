@@ -1,0 +1,34 @@
+import client from './client'
+
+export function pageVideos(params) {
+  return client.get('/admin/video/page', { params })
+}
+
+export function getVideo(id) {
+  return client.get(`/admin/video/${id}`)
+}
+
+export function initUpload(payload) {
+  return client.post('/admin/video/upload/init', payload)
+}
+
+export function uploadPart(uploadId, partNumber, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return client.put(
+    `/admin/video/upload/${encodeURIComponent(uploadId)}/part?partNumber=${partNumber}`,
+    form,
+  )
+}
+
+export function getUploadSession(uploadId) {
+  return client.get(`/admin/video/upload/${encodeURIComponent(uploadId)}`)
+}
+
+export function completeUpload(uploadId) {
+  return client.post(`/admin/video/upload/${encodeURIComponent(uploadId)}/complete`)
+}
+
+export function abortUpload(uploadId) {
+  return client.delete(`/admin/video/upload/${encodeURIComponent(uploadId)}`)
+}

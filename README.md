@@ -11,6 +11,7 @@
 | 内容审核 | RabbitMQ 异步转码/审核、任务状态追踪、重试与死信、幂等 |
 | 数据统计 | Redis 计数器、概览/分类/趋势查询、定时落库与 DB 回退 |
 | 认证 | JWT 双 Token 登录、刷新、登出 |
+| 运营控制台 | Vue 3 登录、视频上传、分类树、审核抽屉、统计仪表盘 |
 | 文档 | Knife4j / Swagger，支持 Bearer Token 调试 |
 
 ## 技术栈
@@ -21,6 +22,7 @@
 - MinIO（S3 兼容协议，multipart 分片上传）
 - RabbitMQ（转码/审核异步任务、重试、死信）
 - JWT（jjwt）、Knife4j
+- 前端：Vue 3 + Vite + Axios（定制主题，不依赖组件库）
 
 > 说明：MinIO 官方 Java SDK 没有公开的手动分片 API，项目使用 AWS SDK v1 的 S3 客户端连接 MinIO，存储仍然是本地 MinIO。
 
@@ -28,7 +30,7 @@
 
 ```mermaid
 flowchart LR
-    Admin[运营后台] --> API[Spring Boot API]
+    Vue[Vue 3 控制台] --> API[Spring Boot API]
     API --> MySQL[(MySQL)]
     API --> Redis[(Redis)]
     API --> MinIO[(MinIO)]
@@ -40,6 +42,20 @@ flowchart LR
     Review --> MySQL
     Review --> Redis
 ```
+
+## 界面预览
+
+| 登录 | 数据概览 |
+| --- | --- |
+| ![登录](docs/screenshots/login.png) | ![数据概览](docs/screenshots/dashboard.png) |
+
+| 视频管理 | 分片上传 |
+| --- | --- |
+| ![视频管理](docs/screenshots/videos.png) | ![分片上传](docs/screenshots/upload.png) |
+
+| 审核状态 | 分类管理 |
+| --- | --- |
+| ![审核状态](docs/screenshots/review.png) | ![分类管理](docs/screenshots/categories.png) |
 
 ## 分层结构
 
@@ -101,6 +117,7 @@ flowchart LR
 3. Redis：`localhost:6379`，密码 `123456`，使用 database 1
 4. RabbitMQ：`localhost:5672`，账号 `admin/123456`
 5. MinIO：`localhost:9000`，账号 `minioadmin/minioadmin`
+6. Node.js 18+：运行 Vue 控制台（只调后端接口时可不装）
 
 如果本机已有 MySQL/Redis，可只启动新增服务：
 
@@ -135,6 +152,25 @@ mvn spring-boot:run
 - Knife4j：<http://localhost:8080/doc.html>
 - 先调用 `/auth/login`（`smoke/123456`）获取 `accessToken`，点击页面上的 Authorize 填写 Bearer Token。
 - 「运营后台」分组包含视频、分类、审核、统计接口。
+
+### 启动前端
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+访问 <http://localhost:5173>，使用 `smoke / 123456` 登录。开发环境下 Vite 会把 `/auth` 和 `/admin` 代理到 `http://localhost:8080`。
+
+生产构建：
+
+```bash
+npm run build
+npm run preview
+```
+
+前后端不同域名时，用 `VITE_API_BASE` 指定后端地址，或把 `frontend/dist` 交给 Nginx 托管并反代 `/auth`、`/admin`。
 
 ### 冒烟脚本
 
@@ -203,6 +239,8 @@ mvn clean test
 
 以上都是不依赖外部中间件的单元测试，`mvn clean test` 不需要启动 MySQL/Redis/RabbitMQ/MinIO。
 
+前端构建验证：`cd frontend && npm run build`。
+
 ## 压测
 
 安装 k6 后：
@@ -234,15 +272,24 @@ src/main/java/com/high
 ├── stats         # 统计计数与落库
 └── video         # 视频分片上传
 
+frontend/                 # Vue 3 + Vite 控制台
+├── src/api/              # 认证、视频、分类、审核、统计 API
+├── src/components/       # AppShell、上传弹窗、审核抽屉、Toast、Icon
+├── src/views/            # 登录、概览、视频、分类
+├── src/stores/           # 认证状态
+├── src/styles/           # 主题与布局
+└── src/utils/            # 格式化、断点上传本地状态
+
 scripts/                  # upload-smoke.sh / benchmark.js
 src/main/resources/db/    # schema / seed / cleanup
+docs/screenshots/         # README 界面预览
 ```
 
 ## 已知限制与待办
 
 - 转码为模拟实现，审核为规则实现；可替换为 ffmpeg 和真实审核服务。
 - MinIO 社区版已归档，镜像锁定在归档版本；生产环境需评估替代方案或商业授权。
-- 没有前端，使用 Knife4j / curl / 脚本调试。
+- 前端为演示级控制台，未做细粒度权限、国际化；生产建议用 Nginx 托管 `frontend/dist`。
 - 旧库可能残留 `t_order`、`user_seq`、`user_token_seq`，确认无用后可执行 `src/main/resources/db/cleanup-legacy.sql`。
 - 测试数据（`smoke` 用户、测试视频、分类、统计）可按需清理。
 

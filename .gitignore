@@ -42,3 +42,9 @@ coverage/
 src/main/resources/application-*.properties
 src/main/resources/application-*.yml
 
+# Frontend
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.vite/
+
+

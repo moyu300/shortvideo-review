@@ -239,11 +239,11 @@ src/main/java/com/high
 
 ## 11. 下一步
 
-Phase 1–7 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
+Phase 1–8 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
 
 ## 12. 完成情况
 
-截至 2026-12-02：
+截至 2026-12-03：
 
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |
@@ -255,15 +255,17 @@ Phase 1–7 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和
 | Phase 5 | 已完成 | Redis 统计计数、概览/分类/趋势、定时与手动落库、DB 回退 |
 | Phase 6 | 已完成 | `scripts/benchmark.js`、`scripts/upload-smoke.sh`、README 已补齐；正式压测暂缓 |
 | Phase 7 | 已完成 | 认证迁移到 MyBatis-Plus 并收敛到 `com.high.auth`，移除 JPA / Kafka / 订单缓存历史模块，controller 只依赖 service，测试收敛为 21 个单元测试 |
+| Phase 8 | 已完成 | Vue 3 + Vite 控制台：登录、视频分片上传/断点续传、分类树、审核抽屉、统计仪表盘；headless Edge 验证通过 |
 
 本机单实例单次验证参考值（不是正式压测结论）：
 
 - 分类树首次未命中约 45ms，缓存命中约 8.7ms
 - 统计概览（Redis）约 11ms，分类统计约 7.9ms，DB 回退约 25ms
 - 10MB 文件分两片上传成功，审核流水线约 1–2 秒完成（模拟转码）
+- Vue 控制台通过 headless Edge 验证登录、仪表盘、视频、分类、审核抽屉，并完成一次 UI 端分片上传
 
 剩余工作：
 
 - 用 k6 / JMeter 做正式压测（暂缓），按实测结果校准简历数字
 - 可选：真实 ffmpeg 转码、真实 AI 审核服务
-- 清理测试数据和旧表（`src/main/resources/db/cleanup-legacy.sql`）
+- 可选：前端细粒度权限、国际化、生产 Nginx 部署
