@@ -3,8 +3,10 @@ package com.high.video.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.high.common.Result;
 import com.high.review.service.VideoLifecycleService;
+import com.high.video.dto.PlaybackResponse;
 import com.high.video.dto.VideoActionRequest;
 import com.high.video.entity.Video;
+import com.high.video.service.VideoPlaybackService;
 import com.high.video.service.VideoQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,6 +28,7 @@ public class VideoController {
 
     private final VideoQueryService videoQueryService;
     private final VideoLifecycleService lifecycleService;
+    private final VideoPlaybackService playbackService;
 
     @Operation(summary = "分页查询视频")
     @GetMapping("/page")
@@ -39,6 +42,12 @@ public class VideoController {
     @GetMapping("/{id}")
     public Result<Video> detail(@PathVariable Long id) {
         return Result.success("success", videoQueryService.detail(id));
+    }
+
+    @Operation(summary = "获取视频播放地址")
+    @GetMapping("/{id}/playback")
+    public Result<PlaybackResponse> playback(@PathVariable Long id) {
+        return Result.success("success", playbackService.playback(id));
     }
 
     @Operation(summary = "下架视频")

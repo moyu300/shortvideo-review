@@ -79,7 +79,7 @@
 | video_id | 关联视频 |
 | file_name / size_bytes | 文件信息 |
 | chunk_size / total_parts | 分片大小、分片数 |
-| uploaded_parts | 已上传分片及 ETag（JSON） |
+| uploaded_parts | 已上传分片及 ETag（JSON，MEDIUMTEXT，支持万片级） |
 | status | UPLOADING / COMPLETED / ABORTED / EXPIRED |
 | expire_time | 会话过期时间 |
 
@@ -103,6 +103,10 @@
 
 `id`、`video_id`、`review_type`（AUTO / MANUAL）、`result`（PASS / REJECT）、`reason`、`risk_tags`（驳回风险标签快照）、`reviewer_id`、`create_time`。
 
+### review_finding
+
+`id`、`video_id`、`record_id`、`tag_id`、`label`、`start_sec`、`end_sec`、`confidence`、`provider`、`create_time`。记录机器审核命中的风险片段，审核页可点击定位播放时间。
+
 ### stat_daily
 
 `id`、`stat_date`、`category_id`、`upload_count`、`pass_count`、`reject_count`、`create_time`。Redis 计数器定期落库。
@@ -125,10 +129,11 @@
 
 - MinIO 兼容 S3 协议。MinIO 官方 Java SDK 没有公开的手动分片 API，因此 Java 端使用 AWS SDK v1 的 S3 客户端调用 `initiateMultipartUpload` / `uploadPart` / `listParts` / `completeMultipartUpload` / `abortMultipartUpload`，存储仍然是本地 MinIO。
 - bucket 由应用首次上传时自动创建，本地不需要额外的初始化容器。
-- objectKey 建议 `videos/{yyyy/MM/dd}/{videoId}/{fileName}`。
-- 分片大小建议 8–16MB；10GB 文件约 640–1280 个分片，低于 MinIO 的 10000 分片上限。
-- 断点续传以数据库/Redis 中的 `uploaded_parts` 为准，必要时用 `listParts` 校准。
-- 分片失败只重试该分片；会话过期由定时任务清理。
+- objectKey 格式 `videos/{yyyyMMdd}/{uuid}/{fileName}`。
+- 默认分片 16MB；4GB 约 256 片，10GB 约 640 片，低于 MinIO 的 10000 分片上限。
+- 前端最多 3 个分片并发上传，单分片失败重试 3 次，上传请求超时 5 分钟；Spring multipart 阈值 20MB，避免分片先落临时磁盘。
+- 断点续传以 `video_upload_session.uploaded_parts` 为准；该字段使用 `MEDIUMTEXT`，可容纳万片级 ETag 列表，并发写入用数据库行锁合并。
+- 分片失败只重试该分片；当前尚未实现过期会话的定时清理任务。
 
 ### 6.2 审核流水线
 
@@ -137,7 +142,8 @@
   → RabbitMQ: video.transcode
   → 转码 Worker（demo 可模拟）→ 更新状态 TRANSCODING
   → RabbitMQ: video.review
-  → 审核 Worker → PENDING_REVIEW（默认人工复审）
+  → 审核 Worker → 机器初审（规则模拟）→ 写 review_record(AUTO) + review_finding
+  → PENDING_REVIEW（默认人工复审）
   → 运营通过 / 驳回 → PUBLISHED / REJECTED
   → 驳回必须选择风险标签，名称快照到 review_record.risk_tags
   → 已发布可下架 → TAKEN_DOWN → 重新上架
@@ -164,7 +170,9 @@ sequenceDiagram
     T->>DB: transcode task=SUCCESS
     MQ->>R: 投递
     R->>DB: task=RUNNING, video=REVIEWING
-    R->>DB: 自动审核完成, video=PENDING_REVIEW
+    R->>R: 机器初审（规则模拟）
+    R->>DB: 写 AUTO review_record + review_finding
+    R->>DB: video=PENDING_REVIEW
     R->>DB: review task=SUCCESS
     O->>DB: 人工复审 PASS/REJECT
     O->>DB: 写 review_record, video=PUBLISHED/REJECTED
@@ -176,7 +184,9 @@ sequenceDiagram
 - 队列：`video.transcode.queue`、`video.review.queue`，统一绑定死信交换机 `video.dlx`。
 - 消费幂等：以 `review_task` 状态和版本号判断，重复消息直接跳过。
 - 状态追踪：每次状态变化更新 `review_task`，接口可查询任务进度。
-- 默认 `video.review.mode=manual`：自动审核阶段结束后进入 `PENDING_REVIEW`，由运营人工通过/驳回；`auto` 模式按标题规则自动决策。
+- 默认 `video.review.mode=manual`：机器初审结束后进入 `PENDING_REVIEW`，由运营人工通过/驳回；`auto` 模式下机器结论直接生效。
+- 机器审核通过 `MachineReviewer` 接口实现，默认按标题关键词规则生成结论、风险标签和违规时间段，命中项写入 `review_finding`；后续可替换真实 AI / 云审核。
+- 审核页播放与命中项定位见 6.5。
 - 已发布视频支持下架/重新上架，操作写入人工审核记录；审核策略可插拔，demo 避免外部 AI 依赖。
 
 ### 6.3 分类树缓存
@@ -188,10 +198,18 @@ sequenceDiagram
 
 ### 6.4 数据统计预计算
 
-- 上传、审核通过、审核驳回时，对 Redis Hash `stat:{yyyyMMdd}:{categoryId}` 执行 `HINCRBY`。
-- 定时任务（如每 5 分钟）把当日计数落库到 `stat_daily`，并生成报表缓存。
+- 上传、审核通过、审核驳回时，对 Redis Hash `stat:{yyyyMMdd}` 的 `{categoryId}:{metric}` 字段执行 `HINCRBY`。
+- 定时任务（默认每分钟，可配置）把当日计数落库到 `stat_daily`，并生成报表缓存。
 - 查询接口优先读 Redis，未命中再查 `stat_daily` 并回填。
 - 报表接口只查预计算数据，避免实时聚合大表。
+
+### 6.5 审核播放
+
+- `GET /admin/video/{id}/playback` 为私有 MinIO 对象生成预签名 GET URL，默认 30 分钟，可通过 `minio.playback-url-minutes` 调整。
+- `<video>` 直接访问 MinIO，依靠 HTTP Range 边下边播，拖动只请求目标片段，不经过 Spring Boot。
+- 前端在到期前自动续签（剩余时间 10%，最多提前 2 分钟），换源后恢复 `currentTime` 和暂停/播放状态；播放错误时再刷新一次 URL。
+- 浏览器必须能访问 `minio.endpoint`；跨网络部署需配置外网地址或反向代理。
+- 当前直接播放原始文件，未做真实转码；浏览器不支持的编码/封装无法预览。
 
 ## 7. 分阶段计划
 
@@ -254,13 +272,13 @@ src/main/java/com/high
 ├── video         # 视频与分片上传
 ├── category      # 分类与树缓存
 ├── tag           # 内容标签与风险标签
-├── review        # 审核任务与记录
+├── review        # 审核任务、机器初审与命中片段
 └── stats         # 统计与预计算
 ```
 
 ## 11. 下一步
 
-Phase 1–10 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
+Phase 1–12 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码和真实 AI 审核服务。
 
 ## 12. 完成情况
 
@@ -279,6 +297,8 @@ Phase 1–10 已完成；正式压测暂缓，后续可选真实 ffmpeg 转码�
 | Phase 8 | 已完成 | Vue 3 + Vite 控制台：登录、视频分片上传/断点续传、分类树、审核抽屉、统计仪表盘；headless Edge 验证通过 |
 | Phase 9 | 已完成 | 默认转到 PENDING_REVIEW 人工复审；支持通过/驳回、下架/重新上架，人工操作写入 review_record |
 | Phase 10 | 已完成 | 内容/风险标签管理、上传打内容标签、驳回风险标签必填并快照到 review_record |
+| Phase 11 | 已完成 | MinIO 预签名播放、规则模拟机器初审、review_finding 违规片段与点击定位 |
+| Phase 12 | 已完成 | 16MB 分片、3 路并发、5 分钟上传超时、MEDIUMTEXT 分片清单；播放地址 30 分钟并自动续期/恢复位置 |
 
 本机单实例单次验证参考值（不是正式压测结论）：
 

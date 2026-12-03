@@ -3,15 +3,22 @@ package com.high.review.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.high.config.RabbitMqConfig;
 import com.high.review.dto.VideoTaskMessage;
+import com.high.review.entity.ReviewFinding;
 import com.high.review.entity.ReviewRecord;
 import com.high.review.entity.ReviewResult;
 import com.high.review.entity.ReviewTask;
 import com.high.review.entity.ReviewType;
 import com.high.review.entity.TaskStatus;
 import com.high.review.entity.TaskType;
+import com.high.review.machine.MachineFinding;
+import com.high.review.machine.MachineReviewResult;
+import com.high.review.machine.MachineReviewer;
+import com.high.review.mapper.ReviewFindingMapper;
 import com.high.review.mapper.ReviewRecordMapper;
 import com.high.review.mapper.ReviewTaskMapper;
 import com.high.stats.service.StatsService;
+import com.high.tag.entity.Tag;
+import com.high.tag.service.TagService;
 import com.high.video.entity.Video;
 import com.high.video.entity.VideoStatus;
 import com.high.video.mapper.VideoMapper;
@@ -21,7 +28,10 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 视频转码 / 审核流水线。
@@ -36,10 +46,13 @@ public class VideoPipelineService {
 
     private final ReviewTaskMapper taskMapper;
     private final ReviewRecordMapper recordMapper;
+    private final ReviewFindingMapper findingMapper;
     private final VideoMapper videoMapper;
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
     private final StatsService statsService;
+    private final MachineReviewer machineReviewer;
+    private final TagService tagService;
 
     @Value("${video.pipeline.max-attempts:3}")
     private int maxAttempts;
@@ -89,7 +102,9 @@ public class VideoPipelineService {
 
             simulateTranscode();
 
-            video.setDurationSec(60);
+            if (video.getDurationSec() == null) {
+                video.setDurationSec(60);
+            }
             video.setStatus(VideoStatus.REVIEWING);
             videoMapper.updateById(video);
 
@@ -132,30 +147,26 @@ public class VideoPipelineService {
             video.setStatus(VideoStatus.REVIEWING);
             videoMapper.updateById(video);
 
-            if (!"auto".equalsIgnoreCase(reviewMode)) {
-                video.setStatus(VideoStatus.PENDING_REVIEW);
-                videoMapper.updateById(video);
-                task.setStatus(TaskStatus.SUCCESS);
-                taskMapper.updateById(task);
-                log.info("自动审核完成，等待人工复审: videoId={}, taskId={}", video.getId(), task.getId());
-                return;
-            }
-
-            boolean reject = shouldReject(video);
-            String result = reject ? ReviewResult.REJECT : ReviewResult.PASS;
-            String reason = reject ? "命中违规规则" : "自动审核通过";
+            MachineReviewResult machine = machineReviewer.review(video);
+            boolean reject = ReviewResult.REJECT.equals(machine.result());
+            boolean manual = !"auto".equalsIgnoreCase(reviewMode);
 
             // 幂等：同一视频已有自动审核记录时不重复写入
             boolean newRecord = false;
             ReviewRecord existing = recordMapper.selectLatestByVideoIdAndType(video.getId(), ReviewType.AUTO);
             if (existing == null) {
-                ReviewRecord record = new ReviewRecord();
-                record.setVideoId(video.getId());
-                record.setReviewType(ReviewType.AUTO);
-                record.setResult(result);
-                record.setReason(reason);
-                recordMapper.insert(record);
+                saveMachineRecord(video, machine);
                 newRecord = true;
+            }
+
+            if (manual) {
+                video.setStatus(VideoStatus.PENDING_REVIEW);
+                videoMapper.updateById(video);
+                task.setStatus(TaskStatus.SUCCESS);
+                taskMapper.updateById(task);
+                log.info("机器审核完成，等待人工复审: videoId={}, machineResult={}, taskId={}",
+                        video.getId(), machine.result(), task.getId());
+                return;
             }
 
             video.setStatus(reject ? VideoStatus.REJECTED : VideoStatus.PUBLISHED);
@@ -172,7 +183,7 @@ public class VideoPipelineService {
                     statsService.incrementPass(video.getCategoryId());
                 }
             }
-            log.info("审核完成: videoId={}, result={}, taskId={}", video.getId(), result, task.getId());
+            log.info("审核完成: videoId={}, result={}, taskId={}", video.getId(), machine.result(), task.getId());
         } catch (Exception e) {
             onFailure(task, video, e);
             throw new IllegalStateException("审核任务失败: taskId=" + task.getId(), e);
@@ -266,12 +277,39 @@ public class VideoPipelineService {
         return task.getAttempts() == null ? 0 : task.getAttempts();
     }
 
-    private boolean shouldReject(Video video) {
-        String title = video.getTitle();
-        if (!StringUtils.hasText(title)) {
-            return false;
+    private void saveMachineRecord(Video video, MachineReviewResult machine) {
+        List<MachineFinding> findings = machine.findings() == null ? List.of() : machine.findings();
+        List<String> labels = findings.stream()
+                .map(MachineFinding::label)
+                .distinct()
+                .toList();
+
+        ReviewRecord record = new ReviewRecord();
+        record.setVideoId(video.getId());
+        record.setReviewType(ReviewType.AUTO);
+        record.setResult(machine.result());
+        record.setReason(machine.reason());
+        record.setRiskTags(labels.isEmpty() ? null : String.join("、", labels));
+        recordMapper.insert(record);
+
+        List<Tag> riskTags = tagService.findRiskTagsByNames(labels);
+        Map<String, Long> tagIds = riskTags.stream()
+                .collect(Collectors.toMap(Tag::getName, Tag::getId, (first, second) -> first));
+        for (MachineFinding finding : findings) {
+            ReviewFinding entity = new ReviewFinding();
+            entity.setVideoId(video.getId());
+            entity.setRecordId(record.getId());
+            entity.setTagId(tagIds.get(finding.label()));
+            entity.setLabel(finding.label());
+            entity.setStartSec(finding.startSec());
+            entity.setEndSec(finding.endSec());
+            entity.setConfidence(finding.confidence());
+            entity.setProvider("SIMULATED");
+            findingMapper.insert(entity);
         }
-        return title.contains("违规") || title.toLowerCase().contains("reject");
+        if (!riskTags.isEmpty()) {
+            tagService.bindRiskTags(video.getId(), riskTags);
+        }
     }
 
     private void simulateTranscode() throws InterruptedException {

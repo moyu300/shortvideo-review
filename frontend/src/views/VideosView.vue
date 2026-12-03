@@ -143,6 +143,7 @@
     <ReviewDrawer
       :open="reviewOpen"
       :video="reviewVideo"
+      :categories="categories"
       @close="reviewOpen = false"
       @updated="onReviewUpdated"
     />

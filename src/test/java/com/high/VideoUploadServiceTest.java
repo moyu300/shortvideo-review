@@ -112,6 +112,31 @@ class VideoUploadServiceTest {
     }
 
     @Test
+    @DisplayName("初始化上传：10GB 文件生成 1280 个分片")
+    void initAcceptsTenGigabyteFile() {
+        InitUploadRequest request = new InitUploadRequest();
+        request.setFileName("huge.mp4");
+        request.setSizeBytes(10L * 1024 * 1024 * 1024);
+        request.setContentType("video/mp4");
+
+        when(amazonS3.doesBucketExistV2("shortvideo")).thenReturn(true);
+        InitiateMultipartUploadResult initResult = mock(InitiateMultipartUploadResult.class);
+        when(initResult.getUploadId()).thenReturn("upload-huge");
+        when(amazonS3.initiateMultipartUpload(any(InitiateMultipartUploadRequest.class))).thenReturn(initResult);
+        doAnswer(invocation -> {
+            Video video = invocation.getArgument(0);
+            video.setId(200L);
+            return 1;
+        }).when(videoMapper).insert(any(Video.class));
+        doNothing().when(txService).saveSession(any(VideoUploadSession.class));
+
+        InitUploadResponse response = uploadService.init(request, 7L);
+
+        assertEquals(1280, response.getTotalParts());
+        assertEquals(8 * 1024 * 1024, response.getChunkSize());
+    }
+
+    @Test
     @DisplayName("初始化上传：拒绝超过大小上限的文件")
     void initRejectsOversizedFile() {
         InitUploadRequest request = new InitUploadRequest();

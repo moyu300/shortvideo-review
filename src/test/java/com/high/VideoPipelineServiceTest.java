@@ -3,16 +3,20 @@ package com.high;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.high.config.RabbitMqConfig;
 import com.high.review.dto.VideoTaskMessage;
+import com.high.review.entity.ReviewFinding;
 import com.high.review.entity.ReviewRecord;
 import com.high.review.entity.ReviewResult;
 import com.high.review.entity.ReviewTask;
 import com.high.review.entity.ReviewType;
 import com.high.review.entity.TaskStatus;
 import com.high.review.entity.TaskType;
+import com.high.review.machine.SimulatedMachineReviewer;
+import com.high.review.mapper.ReviewFindingMapper;
 import com.high.review.mapper.ReviewRecordMapper;
 import com.high.review.mapper.ReviewTaskMapper;
 import com.high.review.service.VideoPipelineService;
 import com.high.stats.service.StatsService;
+import com.high.tag.service.TagService;
 import com.high.video.entity.Video;
 import com.high.video.entity.VideoStatus;
 import com.high.video.mapper.VideoMapper;
@@ -25,6 +29,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -32,6 +37,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -40,9 +46,11 @@ class VideoPipelineServiceTest {
 
     private ReviewTaskMapper taskMapper;
     private ReviewRecordMapper recordMapper;
+    private ReviewFindingMapper findingMapper;
     private VideoMapper videoMapper;
     private RabbitTemplate rabbitTemplate;
     private StatsService statsService;
+    private TagService tagService;
     private ObjectMapper objectMapper;
     private VideoPipelineService pipelineService;
 
@@ -50,12 +58,14 @@ class VideoPipelineServiceTest {
     void setUp() {
         taskMapper = mock(ReviewTaskMapper.class);
         recordMapper = mock(ReviewRecordMapper.class);
+        findingMapper = mock(ReviewFindingMapper.class);
         videoMapper = mock(VideoMapper.class);
         rabbitTemplate = mock(RabbitTemplate.class);
         statsService = mock(StatsService.class);
+        tagService = mock(TagService.class);
         objectMapper = new ObjectMapper();
-        pipelineService = new VideoPipelineService(taskMapper, recordMapper, videoMapper,
-                rabbitTemplate, objectMapper, statsService);
+        pipelineService = new VideoPipelineService(taskMapper, recordMapper, findingMapper, videoMapper,
+                rabbitTemplate, objectMapper, statsService, new SimulatedMachineReviewer(), tagService);
         ReflectionTestUtils.setField(pipelineService, "maxAttempts", 3);
         ReflectionTestUtils.setField(pipelineService, "reviewMode", "auto");
     }
@@ -118,7 +128,11 @@ class VideoPipelineServiceTest {
 
         assertEquals(VideoStatus.PENDING_REVIEW, video.getStatus());
         assertEquals(TaskStatus.SUCCESS, task.getStatus());
-        verifyNoInteractions(recordMapper);
+
+        ArgumentCaptor<ReviewRecord> captor = ArgumentCaptor.forClass(ReviewRecord.class);
+        verify(recordMapper).insert(captor.capture());
+        assertEquals(ReviewType.AUTO, captor.getValue().getReviewType());
+        assertEquals(ReviewResult.PASS, captor.getValue().getResult());
         verifyNoInteractions(statsService);
     }
 
@@ -138,6 +152,8 @@ class VideoPipelineServiceTest {
         ArgumentCaptor<ReviewRecord> captor = ArgumentCaptor.forClass(ReviewRecord.class);
         verify(recordMapper).insert(captor.capture());
         assertEquals(ReviewResult.REJECT, captor.getValue().getResult());
+        assertTrue(captor.getValue().getRiskTags().contains("涉黄低俗"));
+        verify(findingMapper, times(2)).insert(any(ReviewFinding.class));
         verify(statsService).incrementReject(null);
     }
 

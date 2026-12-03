@@ -76,6 +76,8 @@ public class VideoUploadService {
         video.setFileName(fileName);
         video.setContentType(contentType);
         video.setSizeBytes(request.getSizeBytes());
+        video.setDurationSec(request.getDurationSec() != null && request.getDurationSec() > 0
+                ? request.getDurationSec() : null);
         video.setStatus(VideoStatus.UPLOADING);
         video.setUploaderId(uploaderId);
         videoMapper.insert(video);

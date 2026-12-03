@@ -13,5 +13,6 @@ public class InitUploadRequest {
     private String title;
     private String description;
     private Long categoryId;
+    private Integer durationSec;
     private List<Long> tagIds;
 }

@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS video_upload_session
     size_bytes     BIGINT       NOT NULL DEFAULT 0 COMMENT '文件大小',
     chunk_size     INT          NOT NULL COMMENT '分片大小（字节）',
     total_parts    INT          NOT NULL COMMENT '分片总数',
-    uploaded_parts TEXT                  DEFAULT NULL COMMENT '已上传分片及 ETag（JSON）',
+    uploaded_parts MEDIUMTEXT            DEFAULT NULL COMMENT '已上传分片及 ETag（JSON，支持万片级）',
     status         VARCHAR(20)  NOT NULL DEFAULT 'UPLOADING'
         COMMENT 'UPLOADING/COMPLETED/ABORTED/EXPIRED',
     expire_time    DATETIME              DEFAULT NULL COMMENT '会话过期时间',
@@ -120,6 +120,24 @@ CREATE TABLE IF NOT EXISTS review_record
     KEY idx_record_video (video_id)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='审核记录';
+
+CREATE TABLE IF NOT EXISTS review_finding
+(
+    id          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    video_id    BIGINT      NOT NULL COMMENT '视频ID',
+    record_id   BIGINT      NOT NULL COMMENT '审核记录ID',
+    tag_id      BIGINT               DEFAULT NULL COMMENT '风险标签ID',
+    label       VARCHAR(64) NOT NULL COMMENT '命中标签名',
+    start_sec   INT         NOT NULL DEFAULT 0 COMMENT '违规开始秒数',
+    end_sec     INT         NOT NULL DEFAULT 0 COMMENT '违规结束秒数',
+    confidence  INT         NOT NULL DEFAULT 0 COMMENT '置信度 0-100',
+    provider    VARCHAR(20) NOT NULL DEFAULT 'SIMULATED' COMMENT '审核来源',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_finding_video (video_id),
+    KEY idx_finding_record (record_id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='机器审核命中片段';
 
 CREATE TABLE IF NOT EXISTS tag
 (

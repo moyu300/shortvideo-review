@@ -166,6 +166,25 @@ public class TagService {
     }
 
     /**
+     * 按名称查找启用的风险标签，用于机器审核命中项映射。
+     */
+    public List<Tag> findRiskTagsByNames(Collection<String> names) {
+        if (names == null || names.isEmpty()) {
+            return List.of();
+        }
+        Set<String> distinct = names.stream()
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toSet());
+        if (distinct.isEmpty()) {
+            return List.of();
+        }
+        return tagMapper.selectList(new LambdaQueryWrapper<Tag>()
+                .eq(Tag::getType, Tag.TYPE_RISK)
+                .eq(Tag::getStatus, 1)
+                .in(Tag::getName, distinct));
+    }
+
+    /**
      * 上传前校验内容标签，避免视频写入后才发现标签非法。
      */
     public List<Tag> validateContentTags(List<Long> tagIds) {

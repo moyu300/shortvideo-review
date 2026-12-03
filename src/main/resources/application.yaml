@@ -24,6 +24,7 @@ spring:
     multipart:
       max-file-size: 32MB
       max-request-size: 40MB
+      file-size-threshold: 20MB
 
   data:
     redis:
@@ -62,9 +63,10 @@ minio:
   access-key: minioadmin
   secret-key: minioadmin
   bucket: shortvideo
-  chunk-size: 8388608
+  chunk-size: 16777216
   max-file-size: 10737418240
   session-expire-hours: 24
+  playback-url-minutes: 30
 
 # ----- MyBatis-Plus -----
 mybatis-plus:

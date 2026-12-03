@@ -8,6 +8,10 @@ export function getVideo(id) {
   return client.get(`/admin/video/${id}`)
 }
 
+export function fetchPlayback(id) {
+  return client.get(`/admin/video/${id}/playback`)
+}
+
 export function initUpload(payload) {
   return client.post('/admin/video/upload/init', payload)
 }
@@ -18,6 +22,7 @@ export function uploadPart(uploadId, partNumber, file) {
   return client.put(
     `/admin/video/upload/${encodeURIComponent(uploadId)}/part?partNumber=${partNumber}`,
     form,
+    { timeout: 300000 },
   )
 }
 

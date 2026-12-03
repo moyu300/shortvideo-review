@@ -26,7 +26,7 @@
       >
         <Icon name="upload" :size="26" />
         <strong>{{ props.resume ? '重新选择同一个文件以继续' : '拖拽视频到这里，或点击选择' }}</strong>
-        <span>{{ props.resume ? `需要匹配：${props.resume.fileName}` : '8MB 分片上传 · 单文件最大 10GB' }}</span>
+        <span>{{ props.resume ? `需要匹配：${props.resume.fileName}` : '16MB 分片上传 · 单文件最大 10GB' }}</span>
         <input ref="fileInput" type="file" accept="video/*" @change="onFileChange" />
       </div>
 
@@ -170,6 +170,8 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'uploaded', 'pending'])
 
+const UPLOAD_CONCURRENCY = 3
+
 const toast = useToast()
 const fileInput = ref(null)
 const file = ref(null)
@@ -187,6 +189,7 @@ const error = ref('')
 const starting = ref(false)
 const sessionActive = ref(false)
 const finalStatus = ref('')
+const cancelled = ref(false)
 const contentTags = ref([])
 const selectedTagIds = ref([])
 
@@ -224,6 +227,7 @@ watch(
     error.value = ''
     starting.value = false
     finalStatus.value = ''
+    cancelled.value = false
     sessionActive.value = !!props.resume
     uploadId.value = props.resume?.uploadId || ''
     videoId.value = props.resume?.videoId || null
@@ -299,6 +303,7 @@ function clearFile() {
 async function start() {
   if (!file.value || !title.value.trim()) return
   error.value = ''
+  cancelled.value = false
   starting.value = true
   phase.value = 'uploading'
   progress.value = 0
@@ -319,12 +324,14 @@ async function start() {
       uploadedParts.value = (session.uploadedParts || []).map((part) => part.partNumber)
       sessionActive.value = true
     } else {
+      const durationSec = await readDuration(selected)
       const init = await initUpload({
         fileName: selected.name,
         sizeBytes: selected.size,
         contentType: selected.type || 'application/octet-stream',
         title: title.value.trim(),
         categoryId: categoryId.value === '' ? null : Number(categoryId.value),
+        durationSec,
         tagIds: selectedTagIds.value,
       })
       uploadId.value = init.uploadId
@@ -350,19 +357,32 @@ async function start() {
     emit('pending', pending)
 
     const done = new Set(uploadedParts.value)
+    const pendingParts = []
     for (let part = 1; part <= totalParts.value; part += 1) {
-      if (done.has(part)) {
+      if (!done.has(part)) pendingParts.push(part)
+    }
+    uploadedParts.value = [...done].sort((a, b) => a - b)
+    progress.value = (done.size / totalParts.value) * 100
+
+    let cursor = 0
+    const uploadWorker = async () => {
+      while (true) {
+        if (cancelled.value) return
+        const index = cursor
+        cursor += 1
+        if (index >= pendingParts.length) return
+        const part = pendingParts[index]
+        const startByte = (part - 1) * chunkSize.value
+        const blob = selected.slice(startByte, Math.min(startByte + chunkSize.value, selected.size))
+        await uploadWithRetry(part, blob)
+        done.add(part)
         uploadedParts.value = [...done].sort((a, b) => a - b)
         progress.value = (done.size / totalParts.value) * 100
-        continue
       }
-      const startByte = (part - 1) * chunkSize.value
-      const blob = selected.slice(startByte, Math.min(startByte + chunkSize.value, selected.size))
-      await uploadWithRetry(part, blob)
-      done.add(part)
-      uploadedParts.value = [...done].sort((a, b) => a - b)
-      progress.value = (done.size / totalParts.value) * 100
     }
+    const workers = Math.min(UPLOAD_CONCURRENCY, pendingParts.length)
+    await Promise.all(Array.from({ length: workers }, () => uploadWorker()))
+    if (cancelled.value) return
 
     await completeUpload(uploadId.value)
     phase.value = 'transcoding'
@@ -403,6 +423,7 @@ async function start() {
     emit('uploaded', { id: videoId.value })
     toast.info('上传完成，审核仍在进行，可在视频列表查看状态')
   } catch (e) {
+    if (cancelled.value) return
     phase.value = 'error'
     error.value = e.message || '上传失败'
     toast.error(error.value)
@@ -430,6 +451,7 @@ async function uploadWithRetry(part, blob) {
 
 async function cancelUpload() {
   if (!busy.value) return
+  cancelled.value = true
   try {
     if (uploadId.value) await abortUpload(uploadId.value)
   } catch {
@@ -451,6 +473,29 @@ function attemptClose() {
     return
   }
   emit('close')
+}
+
+function readDuration(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    const video = document.createElement('video')
+    let done = false
+    const finish = (duration) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      URL.revokeObjectURL(url)
+      resolve(duration)
+    }
+    const timer = setTimeout(() => finish(null), 3000)
+    video.preload = 'metadata'
+    video.onloadedmetadata = () => {
+      const duration = Number.isFinite(video.duration) ? Math.round(video.duration) : null
+      finish(duration && duration > 0 ? duration : null)
+    }
+    video.onerror = () => finish(null)
+    video.src = url
+  })
 }
 
 function sleep(ms) {
