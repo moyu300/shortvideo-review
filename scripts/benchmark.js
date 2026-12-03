@@ -1,4 +1,5 @@
-// k6 压测脚本：分类树缓存、统计概览、视频分页
+// k6 读接口压测脚本：分类树缓存、统计概览、视频分页
+// 仅衡量后台读路径性能，不代表审核流水线吞吐；审核吞吐需按任务完成数单独统计。
 // 使用前安装 k6: https://k6.io/docs/get-started/installation/
 // 示例:
 //   k6 run -e BASE_URL=http://localhost:8080 -e VUS=50 -e DURATION=30s scripts/benchmark.js

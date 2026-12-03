@@ -9,10 +9,29 @@ ON DUPLICATE KEY UPDATE username = VALUES(username),
                         message = VALUES(message);
 
 INSERT INTO category (id, parent_id, name, level, sort, status)
-VALUES (100, 0, 'Movies', 1, 1, 1),
-       (101, 100, 'Action', 2, 0, 1),
-       (102, 0, 'Music', 1, 0, 1)
-ON DUPLICATE KEY UPDATE name = VALUES(name),
+VALUES (100, 0, '影视', 1, 1, 1),
+       (101, 100, '动作片', 2, 0, 1),
+       (103, 100, '喜剧片', 2, 10, 1),
+       (104, 100, '悬疑片', 2, 20, 1),
+       (102, 0, '音乐', 1, 0, 1),
+       (110, 0, '生活', 1, 2, 1),
+       (111, 110, '美食', 2, 0, 1),
+       (112, 110, '旅行', 2, 10, 1),
+       (113, 110, '日常vlog', 2, 20, 1),
+       (120, 0, '运动', 1, 3, 1),
+       (121, 120, '篮球', 2, 0, 1),
+       (122, 120, '健身', 2, 10, 1),
+       (130, 0, '游戏', 1, 4, 1),
+       (131, 130, '电竞', 2, 0, 1),
+       (132, 130, '手游', 2, 10, 1),
+       (140, 0, '知识', 1, 5, 1),
+       (141, 140, '科普', 2, 0, 1),
+       (142, 140, '历史', 2, 10, 1),
+       (150, 0, '萌宠', 1, 6, 1),
+       (151, 150, '猫咪', 2, 0, 1),
+       (152, 150, '狗狗', 2, 10, 1)
+ON DUPLICATE KEY UPDATE parent_id = VALUES(parent_id),
+                        name = VALUES(name),
                         level = VALUES(level),
                         sort = VALUES(sort),
                         status = VALUES(status);
