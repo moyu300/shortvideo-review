@@ -92,7 +92,7 @@
             <select v-model.number="form.parentId">
               <option :value="0">根分类</option>
               <option v-for="item in parentOptions" :key="item.id" :value="item.id">
-                {{ '　'.repeat(item.depth) }}{{ item.name }}
+                {{ item.path }}
               </option>
             </select>
           </div>
@@ -144,6 +144,7 @@ import {
   fetchTree,
   updateCategory,
 } from '../api/categories'
+import { buildCategoryIndex } from '../utils/categories'
 import { useToast } from '../composables/useToast'
 
 const toast = useToast()
@@ -177,23 +178,11 @@ const rows = computed(() => {
   return result
 })
 
+const categoryIndex = computed(() => buildCategoryIndex(flat.value))
+
 const parentOptions = computed(() => {
-  const byId = new Map(flat.value.map((item) => [item.id, item]))
   const excluded = editing.value ? descendantIds(editing.value.id) : new Set()
-  return [...flat.value]
-    .filter((item) => !excluded.has(item.id))
-    .map((item) => {
-      let depth = 0
-      let parent = item.parentId
-      const guard = new Set()
-      while (parent && byId.has(parent) && !guard.has(parent) && depth < 8) {
-        guard.add(parent)
-        depth += 1
-        parent = byId.get(parent).parentId
-      }
-      return { ...item, depth }
-    })
-    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id)
+  return categoryIndex.value.flatOrdered.filter((item) => !excluded.has(item.id))
 })
 
 function descendantIds(id) {

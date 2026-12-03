@@ -50,8 +50,8 @@
           <label>分类</label>
           <select v-model="categoryId" :disabled="busy">
             <option value="">未分类</option>
-            <option v-for="item in flattenedCategories" :key="item.id" :value="item.id">
-              {{ '　'.repeat(item.depth) }}{{ item.name }}
+            <option v-for="item in categoryOptions" :key="item.id" :value="item.id">
+              {{ item.path }}
             </option>
           </select>
         </div>
@@ -134,6 +134,7 @@ import {
   uploadPart,
 } from '../api/videos'
 import { formatSize } from '../utils/format'
+import { buildCategoryIndex } from '../utils/categories'
 import { savePending, clearPending } from '../utils/pendingUpload'
 import { useToast } from '../composables/useToast'
 
@@ -173,23 +174,7 @@ const progressLabel = computed(() => {
   return ''
 })
 
-const flattenedCategories = computed(() => {
-  const list = props.categories || []
-  const byId = new Map(list.map((item) => [item.id, item]))
-  return [...list]
-    .map((item) => {
-      let depth = 0
-      let parent = item.parentId
-      const guard = new Set()
-      while (parent && byId.has(parent) && !guard.has(parent) && depth < 8) {
-        guard.add(parent)
-        depth += 1
-        parent = byId.get(parent).parentId
-      }
-      return { ...item, depth }
-    })
-    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id)
-})
+const categoryOptions = computed(() => buildCategoryIndex(props.categories).flatOrdered)
 
 watch(
   () => props.open,

@@ -148,6 +148,7 @@ import ReviewDrawer from '../components/ReviewDrawer.vue'
 import { abortUpload, pageVideos } from '../api/videos'
 import { fetchCategories } from '../api/categories'
 import { clearPending, readPending } from '../utils/pendingUpload'
+import { buildCategoryIndex } from '../utils/categories'
 import { formatSize, formatTime } from '../utils/format'
 import { useToast } from '../composables/useToast'
 
@@ -179,7 +180,7 @@ const statusOptions = [
   { value: 'FAILED', label: '失败' },
 ]
 
-const categoryMap = computed(() => new Map(categories.value.map((item) => [item.id, item.name])))
+const categoryIndex = computed(() => buildCategoryIndex(categories.value))
 
 const pageNumbers = computed(() => {
   const pages = Math.max(1, pageData.value.pages || 1)
@@ -190,7 +191,7 @@ const pageNumbers = computed(() => {
 
 function categoryName(id) {
   if (id == null || id === 0) return '未分类'
-  return categoryMap.value.get(id) || `#${id}`
+  return categoryIndex.value.pathById.get(id) || `#${id}`
 }
 
 async function load() {

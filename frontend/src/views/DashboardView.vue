@@ -154,6 +154,7 @@ import StatusBadge from '../components/StatusBadge.vue'
 import { fetchCategoryStats, fetchOverview, fetchTrend, flushStats } from '../api/stats'
 import { fetchCategories } from '../api/categories'
 import { pageVideos } from '../api/videos'
+import { buildCategoryIndex } from '../utils/categories'
 import { addDays, clampPercent, formatSize, formatTime, isoDate, shortDate } from '../utils/format'
 import { useToast } from '../composables/useToast'
 
@@ -167,7 +168,7 @@ const categories = ref([])
 const loading = ref(false)
 const flushing = ref(false)
 
-const categoryMap = computed(() => new Map(categories.value.map((item) => [item.id, item.name])))
+const categoryIndex = computed(() => buildCategoryIndex(categories.value))
 const maxCategoryUpload = computed(() =>
   Math.max(1, ...categoryStats.value.map((item) => item.uploadCount)),
 )
@@ -217,7 +218,7 @@ const kpis = computed(() => {
 
 function categoryName(id) {
   if (id == null || id === 0) return '未分类'
-  return categoryMap.value.get(id) || `#${id}`
+  return categoryIndex.value.pathById.get(id) || `#${id}`
 }
 
 function barWidth(count) {
